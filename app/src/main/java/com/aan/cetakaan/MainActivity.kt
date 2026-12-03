@@ -35,7 +35,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Penangkap error global agar tidak pernah tertutup diam-diam
         Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
             runOnUiThread {
                 showErrorDialog("Crash Terdeteksi:\n${throwable.javaClass.simpleName}: ${throwable.message}")
@@ -143,7 +142,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // Potong otomatis presisi rasio 2x3, 3x4, atau 4x6 dari bagian tengah foto
     private fun cropCenterRatio(src: Bitmap, targetW: Float, targetH: Float): Bitmap {
         val targetRatio = targetW / targetH
         val srcRatio = src.width.toFloat() / src.height.toFloat()
