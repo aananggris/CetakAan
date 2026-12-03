@@ -1,6 +1,9 @@
 package com.aan.cetakaan
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.*
 import android.net.Uri
 import android.os.Build
@@ -9,20 +12,13 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.print.*
 import android.print.pdf.PrintedPdfDocument
+import android.provider.MediaStore
 import android.view.Gravity
 import android.widget.*
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import com.canhub.cropper.CropImageContract
-import com.canhub.cropper.CropImageContractOptions
-import com.canhub.cropper.CropImageOptions
-import com.canhub.cropper.CropImageView
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var a4Paper: FrameLayout
     private lateinit var seekBrightness: SeekBar
@@ -34,31 +30,18 @@ class MainActivity : AppCompatActivity() {
 
     private val a4WidthCm = 21.0f
     private val a4HeightCm = 29.7f
-
-    // Pemilih foto resmi Android 15 (tanpa masalah izin galeri Funtouch OS)
-    private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        uri?.let { startCrop(it) }
-    }
-
-    private val cropImageLauncher = registerForActivityResult(CropImageContract()) { result ->
-        if (result.isSuccessful) {
-            result.uriContent?.let { croppedUri ->
-                try {
-                    val bitmap = loadOptimizedBitmap(croppedUri)
-                    if (bitmap != null) {
-                        addPhotoToA4(bitmap, pendingWidthCm, pendingHeightCm, 0f, 20f, 20f)
-                    } else {
-                        Toast.makeText(this, "Gagal memuat foto", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    showErrorDialog("Error muat foto: ${e.message}")
-                }
-            }
-        }
-    }
+    private val PICK_IMAGE_CODE = 101
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Penangkap error global agar tidak pernah tertutup diam-diam
+        Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+            runOnUiThread {
+                showErrorDialog("Crash Terdeteksi:\n${throwable.javaClass.simpleName}: ${throwable.message}")
+            }
+        }
+
         try {
             setContentView(R.layout.activity_main)
 
@@ -91,7 +74,10 @@ class MainActivity : AppCompatActivity() {
                     R.id.rb3x4 -> { pendingWidthCm = 3.0f; pendingHeightCm = 4.0f }
                     R.id.rb4x6 -> { pendingWidthCm = 4.0f; pendingHeightCm = 6.0f }
                 }
-                pickMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    type = "image/*"
+                }
+                startActivityForResult(Intent.createChooser(intent, "Pilih Foto"), PICK_IMAGE_CODE)
             }
 
             findViewById<Button>(R.id.btnDuplicate).setOnClickListener {
@@ -136,11 +122,46 @@ class MainActivity : AppCompatActivity() {
                 printA4Document()
             }
         } catch (e: Exception) {
-            showErrorDialog("Penyebab Error:\n${e.javaClass.simpleName}: ${e.message}")
+            showErrorDialog("Error Layar Utama:\n${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
-    // Batasi ukuran piksel foto pas foto maksimal 1500px agar hemat RAM 4 GB namun tetap tajam di 600 DPI
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_IMAGE_CODE && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                val rawBitmap = loadOptimizedBitmap(uri)
+                if (rawBitmap != null) {
+                    val cropped = cropCenterRatio(rawBitmap, pendingWidthCm, pendingHeightCm)
+                    addPhotoToA4(cropped, pendingWidthCm, pendingHeightCm, 0f, 20f, 20f)
+                }
+            } catch (e: Exception) {
+                showErrorDialog("Gagal memproses foto: ${e.message}")
+            }
+        }
+    }
+
+    // Potong otomatis presisi rasio 2x3, 3x4, atau 4x6 dari bagian tengah foto
+    private fun cropCenterRatio(src: Bitmap, targetW: Float, targetH: Float): Bitmap {
+        val targetRatio = targetW / targetH
+        val srcRatio = src.width.toFloat() / src.height.toFloat()
+        var cropW = src.width
+        var cropH = src.height
+        var startX = 0
+        var startY = 0
+
+        if (srcRatio > targetRatio) {
+            cropW = (src.height * targetRatio).roundToInt()
+            startX = (src.width - cropW) / 2
+        } else if (srcRatio < targetRatio) {
+            cropH = (src.width / targetRatio).roundToInt()
+            startY = (src.height - cropH) / 2
+        }
+        return Bitmap.createBitmap(src, startX, startY, cropW, cropH)
+    }
+
     private fun loadOptimizedBitmap(uri: Uri): Bitmap? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(contentResolver, uri)
@@ -156,23 +177,8 @@ class MainActivity : AppCompatActivity() {
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         } else {
-            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        }
-    }
-
-    private fun startCrop(uri: Uri) {
-        try {
-            val options = CropImageOptions(
-                guidelines = CropImageView.Guidelines.ON,
-                fixAspectRatio = true,
-                aspectRatioX = pendingWidthCm.roundToInt(),
-                aspectRatioY = pendingHeightCm.roundToInt(),
-                outputCompressFormat = Bitmap.CompressFormat.JPEG,
-                outputCompressQuality = 95
-            )
-            cropImageLauncher.launch(CropImageContractOptions(uri, options))
-        } catch (e: Exception) {
-            showErrorDialog("Error crop: ${e.message}")
+            @Suppress("DEPRECATION")
+            MediaStore.Images.Media.getBitmap(contentResolver, uri)
         }
     }
 
