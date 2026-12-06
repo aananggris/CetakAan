@@ -16,7 +16,11 @@ import android.os.ParcelFileDescriptor
 import android.print.*
 import android.print.pdf.PrintedPdfDocument
 import android.provider.MediaStore
+import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
 import android.widget.*
 import java.io.File
 import java.io.FileOutputStream
@@ -30,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var seekBrightness: SeekBar
     private lateinit var tvBrightnessVal: TextView
     private lateinit var spinnerDpi: Spinner
+    private lateinit var cbCutGuide: CheckBox
     private var selectedPhoto: PhotoItemView? = null
     private var pendingWidthCm = 3.0f
     private var pendingHeightCm = 4.0f
@@ -54,6 +59,7 @@ class MainActivity : Activity() {
             seekBrightness = findViewById(R.id.seekBrightness)
             tvBrightnessVal = findViewById(R.id.tvBrightnessVal)
             spinnerDpi = findViewById(R.id.spinnerDpi)
+            cbCutGuide = findViewById(R.id.cbCutGuide)
 
             val dpiOptions = arrayOf("300 DPI", "450 DPI", "600 DPI")
             spinnerDpi.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dpiOptions)
@@ -70,6 +76,14 @@ class MainActivity : Activity() {
                     paperW = (paperH / ratio).roundToInt()
                 }
                 a4Paper.layoutParams = FrameLayout.LayoutParams(paperW, paperH, Gravity.CENTER)
+            }
+
+            cbCutGuide.setOnCheckedChangeListener { _, isChecked ->
+                for (i in 0 until a4Paper.childCount) {
+                    val child = a4Paper.getChildAt(i) as? PhotoItemView ?: continue
+                    child.showCutGuide = isChecked
+                    child.invalidate()
+                }
             }
 
             findViewById<Button>(R.id.btnAddPhoto).setOnClickListener {
@@ -91,15 +105,26 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "Ketuk salah satu foto di kertas A4 dulu", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val nextX = (current.x + current.width + 12f).let {
-                    if (it + current.width > a4Paper.width) 20f else it
+                val gapPx = (0.3f * (a4Paper.width / a4WidthCm))
+                val nextX = (current.x + current.width + gapPx).let {
+                    if (it + current.width > a4Paper.width) gapPx else it
                 }
-                val nextY = if (nextX == 20f) {
-                    (current.y + current.height + 12f).coerceAtMost((a4Paper.height - current.height).toFloat().coerceAtLeast(0f))
+                val nextY = if (nextX == gapPx) {
+                    (current.y + current.height + gapPx).coerceAtMost((a4Paper.height - current.height).toFloat().coerceAtLeast(0f))
                 } else {
                     current.y
                 }
                 addPhotoToA4(current.originalBitmap, current.widthCm, current.heightCm, current.brightness, nextX, nextY)
+            }
+
+            // Fitur Susun Otomatis (Auto-Grid)
+            findViewById<Button>(R.id.btnAutoGrid).setOnClickListener {
+                val current = selectedPhoto
+                if (current == null) {
+                    Toast.makeText(this, "Ketuk salah satu foto sebagai contoh terlebih dahulu", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                showAutoGridDialog(current)
             }
 
             findViewById<Button>(R.id.btnDelete).setOnClickListener {
@@ -119,7 +144,6 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
 
-            // Klik singkat: Pilih Cetak langsung ke Printer Wi-Fi atau Simpan PDF langsung ke folder Downloads
             findViewById<Button>(R.id.btnPrint).setOnClickListener {
                 if (a4Paper.childCount == 0) {
                     Toast.makeText(this, "Kertas A4 masih kosong", Toast.LENGTH_SHORT).show()
@@ -145,6 +169,57 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showAutoGridDialog(sample: PhotoItemView) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("6")
+            setSelection(text.length)
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(48, 20, 48, 10)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Susun Otomatis (Auto-Grid)")
+            .setMessage("Masukkan total jumlah pas foto ukuran ${sample.widthCm.toInt()}x${sample.heightCm.toInt()} cm yang ingin ditata rapi di kertas A4:")
+            .setView(container)
+            .setPositiveButton("Susun Sekarang") { _, _ ->
+                val count = input.text.toString().toIntOrNull()?.coerceIn(1, 60) ?: 6
+                arrangeAutoGrid(sample, count)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun arrangeAutoGrid(sample: PhotoItemView, totalCount: Int) {
+        val pxPerCm = a4Paper.width.toFloat() / a4WidthCm
+        val marginPx = 0.8f * pxPerCm   // Margin pinggir kertas 8 mm
+        val gapPx = 0.3f * pxPerCm      // Jarak potong antar foto 3 mm
+        val itemW = (sample.widthCm * pxPerCm).roundToInt().coerceAtLeast(20)
+        val itemH = (sample.heightCm * pxPerCm).roundToInt().coerceAtLeast(20)
+
+        a4Paper.removeAllViews()
+        selectedPhoto = null
+
+        var curX = marginPx
+        var curY = marginPx
+        var placed = 0
+
+        for (i in 0 until totalCount) {
+            if (curX + itemW > a4Paper.width - marginPx + 2f) {
+                curX = marginPx
+                curY += itemH + gapPx
+            }
+            if (curY + itemH > a4Paper.height - marginPx + 2f) {
+                Toast.makeText(this, "Kertas penuh, tertata $placed dari $totalCount foto", Toast.LENGTH_SHORT).show()
+                break
+            }
+            addPhotoToA4(sample.originalBitmap, sample.widthCm, sample.heightCm, sample.brightness, curX, curY)
+            curX += itemW + gapPx
+            placed++
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -153,8 +228,7 @@ class MainActivity : Activity() {
             try {
                 val rawBitmap = loadOptimizedBitmap(uri)
                 if (rawBitmap != null) {
-                    val cropped = cropCenterRatio(rawBitmap, pendingWidthCm, pendingHeightCm)
-                    addPhotoToA4(cropped, pendingWidthCm, pendingHeightCm, 0f, 20f, 20f)
+                    showInteractiveCropDialog(rawBitmap, pendingWidthCm, pendingHeightCm)
                 }
             } catch (e: Exception) {
                 showErrorDialog("Gagal memproses foto: ${e.message}")
@@ -162,22 +236,35 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun cropCenterRatio(src: Bitmap, targetW: Float, targetH: Float): Bitmap {
-        val targetRatio = targetW / targetH
-        val srcRatio = src.width.toFloat() / src.height.toFloat()
-        var cropW = src.width
-        var cropH = src.height
-        var startX = 0
-        var startY = 0
-
-        if (srcRatio > targetRatio) {
-            cropW = (src.height * targetRatio).roundToInt()
-            startX = (src.width - cropW) / 2
-        } else if (srcRatio < targetRatio) {
-            cropH = (src.width / targetRatio).roundToInt()
-            startY = (src.height - cropH) / 2
+    // Layar Crop Interaktif (Geser dengan 1 jari & Zoom dengan 2 jari)
+    private fun showInteractiveCropDialog(srcBitmap: Bitmap, targetW: Float, targetH: Float) {
+        val cropView = InteractiveCropView(this, srcBitmap, targetW / targetH)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 12)
+            val infoText = TextView(this@MainActivity).apply {
+                text = "Geser wajah dengan 1 jari, perbesar/perkecil dengan 2 jari:"
+                textSize = 12f
+                setTextColor(Color.DKGRAY)
+                setPadding(0, 0, 0, 12)
+            }
+            addView(infoText)
+            addView(cropView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.52).roundToInt()
+            ))
         }
-        return Bitmap.createBitmap(src, startX, startY, cropW, cropH)
+
+        AlertDialog.Builder(this)
+            .setTitle("Potong Pas Foto (${targetW.toInt()}x${targetH.toInt()} cm)")
+            .setView(layout)
+            .setCancelable(false)
+            .setPositiveButton("Potong & Tempel") { _, _ ->
+                val cropped = cropView.getCroppedBitmap()
+                addPhotoToA4(cropped, targetW, targetH, 0f, 20f, 20f)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun loadOptimizedBitmap(uri: Uri): Bitmap? {
@@ -185,8 +272,8 @@ class MainActivity : Activity() {
             val source = ImageDecoder.createSource(contentResolver, uri)
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val maxSide = maxOf(info.size.width, info.size.height)
-                if (maxSide > 1500) {
-                    val scale = 1500f / maxSide
+                if (maxSide > 1600) {
+                    val scale = 1600f / maxSide
                     decoder.setTargetSize(
                         (info.size.width * scale).roundToInt(),
                         (info.size.height * scale).roundToInt()
@@ -206,7 +293,7 @@ class MainActivity : Activity() {
         val viewW = (wCm * pxPerCm).roundToInt().coerceAtLeast(20)
         val viewH = (hCm * pxPerCm).roundToInt().coerceAtLeast(20)
 
-        val photoView = PhotoItemView(this, bitmap, wCm, hCm, brightness).apply {
+        val photoView = PhotoItemView(this, bitmap, wCm, hCm, brightness, cbCutGuide.isChecked).apply {
             layoutParams = FrameLayout.LayoutParams(viewW, viewH)
             x = posX
             y = posY
@@ -234,6 +321,13 @@ class MainActivity : Activity() {
 
         val scaleX = pxWidth.toFloat() / a4Paper.width.toFloat()
         val scaleY = pxHeight.toFloat() / a4Paper.height.toFloat()
+        val drawCutGuide = cbCutGuide.isChecked
+
+        val cutPaint = Paint().apply {
+            color = Color.parseColor("#777777")
+            style = Paint.Style.STROKE
+            strokeWidth = (dpi / 150f).coerceAtLeast(1.5f)
+        }
 
         for (i in 0 until a4Paper.childCount) {
             val child = a4Paper.getChildAt(i) as? PhotoItemView ?: continue
@@ -252,19 +346,22 @@ class MainActivity : Activity() {
                 )
             )
             paint.colorFilter = ColorMatrixColorFilter(cm)
-            canvas.drawBitmap(child.originalBitmap, null, RectF(left, top, right, bottom), paint)
+            val rect = RectF(left, top, right, bottom)
+            canvas.drawBitmap(child.originalBitmap, null, rect, paint)
+
+            if (drawCutGuide) {
+                canvas.drawRect(rect, cutPaint)
+            }
         }
         return resultBitmap
     }
 
-    // Simpan PDF langsung ke folder Downloads tanpa melalui dialog Print Spooler
     private fun saveDirectPdfToDownloads() {
         try {
             val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
             val dpi = selectedDpiStr.toIntOrNull() ?: 300
             val highResBitmap = renderHighResA4Bitmap(dpi)
 
-            // Ukuran standar A4 dalam satuan PostScript points (72 points = 1 inch)
             val pageWidthPts = ((a4WidthCm / 2.54f) * 72f).roundToInt()
             val pageHeightPts = ((a4HeightCm / 2.54f) * 72f).roundToInt()
 
@@ -306,12 +403,10 @@ class MainActivity : Activity() {
         }
     }
 
-    // Cetak ke Printer Wi-Fi (Brother DCP-T430W) dengan kompatibilitas penuh Android 15
     private fun printA4Document() {
         try {
             val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
             val dpi = selectedDpiStr.toIntOrNull() ?: 300
-            // Batasi maksimal 300 DPI untuk pengiriman Wi-Fi Direct agar Brother Print Service tidak timeout
             val wifiDpi = dpi.coerceAtMost(300)
             val highResBitmap = renderHighResA4Bitmap(wifiDpi)
 
@@ -360,7 +455,6 @@ class MainActivity : Activity() {
                     val page = pdfDocument.startPage(0)
                     val pageCanvas = page.canvas
 
-                    // Gambar penuh mengikuti area halaman aktif (mendukung A4 maupun A4s Borderless)
                     val destRect = Rect(0, 0, pageCanvas.width, pageCanvas.height)
                     pageCanvas.drawBitmap(highResBitmap, null, destRect, null)
                     pdfDocument.finishPage(page)
@@ -375,7 +469,6 @@ class MainActivity : Activity() {
                         callback.onWriteFailed(e.message)
                     } finally {
                         pdfDocument.close()
-                        // Sengaja TIDAK memanggil highResBitmap.recycle() di sini agar bisa dicetak ulang saat ganti printer
                     }
                 }
             }
@@ -398,5 +491,139 @@ class MainActivity : Activity() {
             .setMessage(msg)
             .setPositiveButton("OK", null)
             .show()
+    }
+
+    // Komponen Kanvas Crop Interaktif (Pinch-to-Zoom & Drag)
+    class InteractiveCropView(
+        context: Context,
+        private val bitmap: Bitmap,
+        private val aspectRatio: Float
+    ) : View(context) {
+
+        private val imgMatrix = Matrix()
+        private var currentScale = 1f
+        private var transX = 0f
+        private var transY = 0f
+        private var lastX = 0f
+        private var lastY = 0f
+        private var isInitialized = false
+        private val cropRect = RectF()
+
+        private val dimPaint = Paint().apply {
+            color = Color.parseColor("#99000000")
+            style = Paint.Style.FILL
+        }
+        private val framePaint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        private val gridPaint = Paint().apply {
+            color = Color.parseColor("#88FFFFFF")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f
+        }
+
+        private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val factor = detector.scaleFactor
+                val newScale = (currentScale * factor).coerceIn(0.2f, 8.0f)
+                val realFactor = newScale / currentScale
+                currentScale = newScale
+
+                transX = detector.focusX - (detector.focusX - transX) * realFactor
+                transY = detector.focusY - (detector.focusY - transY) * realFactor
+                invalidate()
+                return true
+            }
+        })
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+
+            val maxBoxH = h * 0.85f
+            val maxBoxW = w * 0.85f
+            var boxH = maxBoxH
+            var boxW = boxH * aspectRatio
+            if (boxW > maxBoxW) {
+                boxW = maxBoxW
+                boxH = boxW / aspectRatio
+            }
+            val left = (w - boxW) / 2f
+            val top = (h - boxH) / 2f
+            cropRect.set(left, top, left + boxW, top + boxH)
+
+            if (!isInitialized) {
+                val scaleX = boxW / bitmap.width.toFloat()
+                val scaleY = boxH / bitmap.height.toFloat()
+                currentScale = maxOf(scaleX, scaleY)
+                transX = (w - bitmap.width * currentScale) / 2f
+                transY = (h - bitmap.height * currentScale) / 2f
+                isInitialized = true
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.drawColor(Color.BLACK)
+
+            imgMatrix.reset()
+            imgMatrix.postScale(currentScale, currentScale)
+            imgMatrix.postTranslate(transX, transY)
+            canvas.drawBitmap(bitmap, imgMatrix, Paint(Paint.FILTER_BITMAP_FLAG))
+
+            // Gelapkan area di luar kotak potong
+            canvas.drawRect(0f, 0f, width.toFloat(), cropRect.top, dimPaint)
+            canvas.drawRect(0f, cropRect.bottom, width.toFloat(), height.toFloat(), dimPaint)
+            canvas.drawRect(0f, cropRect.top, cropRect.left, cropRect.bottom, dimPaint)
+            canvas.drawRect(cropRect.right, cropRect.top, width.toFloat(), cropRect.bottom, dimPaint)
+
+            // Bingkai putih & garis bantu sepertiga (rule of thirds)
+            canvas.drawRect(cropRect, framePaint)
+            val thirdW = cropRect.width() / 3f
+            val thirdH = cropRect.height() / 3f
+            canvas.drawLine(cropRect.left + thirdW, cropRect.top, cropRect.left + thirdW, cropRect.bottom, gridPaint)
+            canvas.drawLine(cropRect.left + thirdW * 2, cropRect.top, cropRect.left + thirdW * 2, cropRect.bottom, gridPaint)
+            canvas.drawLine(cropRect.left, cropRect.top + thirdH, cropRect.right, cropRect.top + thirdH, gridPaint)
+            canvas.drawLine(cropRect.left, cropRect.top + thirdH * 2, cropRect.right, cropRect.top + thirdH * 2, gridPaint)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x
+                    lastY = event.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                        transX += event.x - lastX
+                        transY += event.y - lastY
+                        lastX = event.x
+                        lastY = event.y
+                        invalidate()
+                    }
+                }
+            }
+            return true
+        }
+
+        fun getCroppedBitmap(): Bitmap {
+            val outW = 900
+            val outH = (outW / aspectRatio).roundToInt().coerceAtLeast(100)
+            val result = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(result)
+            canvas.drawColor(Color.WHITE)
+
+            val scaleToOut = outW.toFloat() / cropRect.width()
+            val mappedMatrix = Matrix().apply {
+                postScale(currentScale, currentScale)
+                postTranslate(transX - cropRect.left, transY - cropRect.top)
+                postScale(scaleToOut, scaleToOut)
+            }
+            canvas.drawBitmap(bitmap, mappedMatrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            return result
+        }
     }
 }
