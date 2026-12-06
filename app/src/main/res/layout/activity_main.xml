@@ -6,7 +6,7 @@
     android:background="#E9ECEF"
     android:padding="10dp">
 
-    <!-- Baris 1: Tombol Utama -->
+    <!-- Baris 1: Tombol Aksi Utama -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,39 +16,55 @@
         <Button
             android:id="@+id/btnAddPhoto"
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1.2"
+            android:layout_height="42dp"
+            android:layout_weight="1.1"
             android:text="+ Foto"
-            android:textSize="12sp"
-            android:layout_marginEnd="4dp" />
+            android:textSize="11sp"
+            android:padding="2dp"
+            android:layout_marginEnd="3dp" />
 
         <Button
             android:id="@+id/btnDuplicate"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="42dp"
             android:layout_weight="1"
-            android:text="Duplikat"
-            android:textSize="12sp"
-            android:layout_marginEnd="4dp" />
+            android:text="+1 Copy"
+            android:textSize="11sp"
+            android:padding="2dp"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnAutoGrid"
+            android:layout_width="0dp"
+            android:layout_height="42dp"
+            android:layout_weight="1.2"
+            android:text="Susun Rapi"
+            android:textSize="11sp"
+            android:padding="2dp"
+            android:backgroundTint="#0D6EFD"
+            android:textColor="#FFFFFF"
+            android:layout_marginEnd="3dp" />
 
         <Button
             android:id="@+id/btnDelete"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="42dp"
             android:layout_weight="0.9"
             android:text="Hapus"
-            android:textSize="12sp"
+            android:textSize="11sp"
+            android:padding="2dp"
             android:backgroundTint="#DC3545"
             android:textColor="#FFFFFF"
-            android:layout_marginEnd="4dp" />
+            android:layout_marginEnd="3dp" />
 
         <Button
             android:id="@+id/btnPrint"
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1.3"
-            android:text="Cetak / PDF"
-            android:textSize="12sp"
+            android:layout_height="42dp"
+            android:layout_weight="1.2"
+            android:text="Cetak/PDF"
+            android:textSize="11sp"
+            android:padding="2dp"
             android:backgroundTint="#198754"
             android:textColor="#FFFFFF" />
     </LinearLayout>
@@ -68,7 +84,7 @@
             android:textStyle="bold"
             android:textColor="#212529"
             android:textSize="12sp"
-            android:layout_marginEnd="6dp" />
+            android:layout_marginEnd="4dp" />
 
         <RadioGroup
             android:id="@+id/rgSize"
@@ -80,7 +96,7 @@
             <RadioButton
                 android:id="@+id/rb2x3"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="34dp"
                 android:text="2x3"
                 android:textColor="#212529"
                 android:textSize="12sp" />
@@ -88,7 +104,7 @@
             <RadioButton
                 android:id="@+id/rb3x4"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="34dp"
                 android:text="3x4"
                 android:checked="true"
                 android:textColor="#212529"
@@ -97,7 +113,7 @@
             <RadioButton
                 android:id="@+id/rb4x6"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="34dp"
                 android:text="4x6"
                 android:textColor="#212529"
                 android:textSize="12sp" />
@@ -106,10 +122,10 @@
         <Spinner
             android:id="@+id/spinnerDpi"
             android:layout_width="wrap_content"
-            android:layout_height="36dp" />
+            android:layout_height="34dp" />
     </LinearLayout>
 
-    <!-- Baris 3: Pengatur Pencerah Foto -->
+    <!-- Baris 3: Pengatur Kecerahan & Opsi Garis Bantu Potong -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -120,7 +136,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Kecerahan:"
+            android:text="Terang:"
             android:textStyle="bold"
             android:textColor="#212529"
             android:textSize="12sp" />
@@ -135,10 +151,20 @@
 
         <TextView
             android:id="@+id/tvBrightnessVal"
-            android:layout_width="38dp"
+            android:layout_width="30dp"
             android:layout_height="wrap_content"
             android:text="0"
             android:gravity="end"
+            android:textColor="#212529"
+            android:textSize="12sp"
+            android:layout_marginEnd="8dp" />
+
+        <CheckBox
+            android:id="@+id/cbCutGuide"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="Garis Potong"
+            android:checked="true"
             android:textColor="#212529"
             android:textSize="12sp" />
     </LinearLayout>
