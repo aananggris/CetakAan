@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="#E9ECEF"
-    android:padding="10dp">
+    android:padding="8dp">
 
     <!-- Baris 1: Tombol Aksi Utama -->
     <LinearLayout
@@ -16,7 +16,7 @@
         <Button
             android:id="@+id/btnAddPhoto"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="38dp"
             android:layout_weight="1.1"
             android:text="+ Foto"
             android:textSize="11sp"
@@ -26,7 +26,7 @@
         <Button
             android:id="@+id/btnDuplicate"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="38dp"
             android:layout_weight="1"
             android:text="+1 Copy"
             android:textSize="11sp"
@@ -36,7 +36,7 @@
         <Button
             android:id="@+id/btnAutoGrid"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="38dp"
             android:layout_weight="1.2"
             android:text="Susun Rapi"
             android:textSize="11sp"
@@ -48,7 +48,7 @@
         <Button
             android:id="@+id/btnDelete"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="38dp"
             android:layout_weight="0.9"
             android:text="Hapus"
             android:textSize="11sp"
@@ -60,7 +60,7 @@
         <Button
             android:id="@+id/btnPrint"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="38dp"
             android:layout_weight="1.2"
             android:text="Cetak/PDF"
             android:textSize="11sp"
@@ -75,7 +75,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginTop="4dp">
+        android:layout_marginTop="2dp">
 
         <TextView
             android:layout_width="wrap_content"
@@ -83,7 +83,7 @@
             android:text="Ukuran:"
             android:textStyle="bold"
             android:textColor="#212529"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:layout_marginEnd="4dp" />
 
         <RadioGroup
@@ -96,77 +96,172 @@
             <RadioButton
                 android:id="@+id/rb2x3"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:text="2x3"
                 android:textColor="#212529"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <RadioButton
                 android:id="@+id/rb3x4"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:text="3x4"
                 android:checked="true"
                 android:textColor="#212529"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <RadioButton
                 android:id="@+id/rb4x6"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:text="4x6"
                 android:textColor="#212529"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
         </RadioGroup>
 
         <Spinner
             android:id="@+id/spinnerDpi"
             android:layout_width="wrap_content"
-            android:layout_height="34dp" />
+            android:layout_height="32dp" />
     </LinearLayout>
 
-    <!-- Baris 3: Pengatur Kecerahan & Opsi Garis Bantu Potong -->
+    <!-- Baris 3: Ganti Background Merah/Biru & Garis Potong -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginBottom="6dp">
+        android:layout_marginTop="2dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:text="BG:"
+            android:textStyle="bold"
+            android:textColor="#212529"
+            android:textSize="11sp"
+            android:layout_marginEnd="4dp" />
+
+        <Button
+            android:id="@+id/btnBgRed"
+            android:layout_width="54dp"
+            android:layout_height="32dp"
+            android:text="Merah"
+            android:textSize="10sp"
+            android:padding="0dp"
+            android:backgroundTint="#DB1514"
+            android:textColor="#FFFFFF"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnBgBlue"
+            android:layout_width="48dp"
+            android:layout_height="32dp"
+            android:text="Biru"
+            android:textSize="10sp"
+            android:padding="0dp"
+            android:backgroundTint="#0B5ED7"
+            android:textColor="#FFFFFF"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnBgReset"
+            android:layout_width="46dp"
+            android:layout_height="32dp"
+            android:text="Asli"
+            android:textSize="10sp"
+            android:padding="0dp"
+            android:backgroundTint="#6C757D"
+            android:textColor="#FFFFFF" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <CheckBox
+            android:id="@+id/cbCutGuide"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:text="Garis Potong"
+            android:checked="true"
+            android:textColor="#212529"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Baris 4: Pengatur Kecerahan (Brightness) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="54dp"
+            android:layout_height="wrap_content"
             android:text="Terang:"
             android:textStyle="bold"
             android:textColor="#212529"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
 
         <SeekBar
             android:id="@+id/seekBrightness"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="24dp"
             android:layout_weight="1"
             android:max="200"
             android:progress="100" />
 
         <TextView
             android:id="@+id/tvBrightnessVal"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="wrap_content"
             android:text="0"
             android:gravity="end"
             android:textColor="#212529"
-            android:textSize="12sp"
-            android:layout_marginEnd="8dp" />
+            android:textSize="11sp" />
+    </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/cbCutGuide"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:text="Garis Potong"
-            android:checked="true"
+    <!-- Baris 5: Pengatur Kontras & Saturasi -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="4dp">
+
+        <TextView
+            android:layout_width="54dp"
+            android:layout_height="wrap_content"
+            android:text="Kontras:"
+            android:textStyle="bold"
             android:textColor="#212529"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
+
+        <SeekBar
+            android:id="@+id/seekContrast"
+            android:layout_width="0dp"
+            android:layout_height="24dp"
+            android:layout_weight="1"
+            android:max="100"
+            android:progress="50" />
+
+        <TextView
+            android:layout_width="52dp"
+            android:layout_height="wrap_content"
+            android:text="Saturasi:"
+            android:textStyle="bold"
+            android:textColor="#212529"
+            android:textSize="11sp"
+            android:layout_marginStart="4dp" />
+
+        <SeekBar
+            android:id="@+id/seekSaturation"
+            android:layout_width="0dp"
+            android:layout_height="24dp"
+            android:layout_weight="1"
+            android:max="200"
+            android:progress="100" />
     </LinearLayout>
 
     <!-- Area Kertas A4 -->
