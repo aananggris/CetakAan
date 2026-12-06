@@ -2,20 +2,26 @@ package com.aan.cetakaan
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.print.*
 import android.print.pdf.PrintedPdfDocument
 import android.provider.MediaStore
 import android.view.Gravity
 import android.widget.*
+import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.*
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -113,12 +119,26 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
 
+            // Klik singkat: Pilih Cetak langsung ke Printer Wi-Fi atau Simpan PDF langsung ke folder Downloads
             findViewById<Button>(R.id.btnPrint).setOnClickListener {
                 if (a4Paper.childCount == 0) {
                     Toast.makeText(this, "Kertas A4 masih kosong", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                printA4Document()
+                val opsi = arrayOf(
+                    "Cetak ke Printer Wi-Fi (Brother DCP-T430W)",
+                    "Simpan Langsung ke File PDF (Folder Downloads)"
+                )
+                AlertDialog.Builder(this)
+                    .setTitle("Pilih Output Cetak")
+                    .setItems(opsi) { _, which ->
+                        if (which == 0) {
+                            printA4Document()
+                        } else {
+                            saveDirectPdfToDownloads()
+                        }
+                    }
+                    .show()
             }
         } catch (e: Exception) {
             showErrorDialog("Error Layar Utama:\n${e.javaClass.simpleName}: ${e.message}")
@@ -208,7 +228,7 @@ class MainActivity : Activity() {
         val pxWidth = ((a4WidthCm / 2.54f) * dpi).roundToInt()
         val pxHeight = ((a4HeightCm / 2.54f) * dpi).roundToInt()
 
-        val resultBitmap = Bitmap.createBitmap(pxWidth, pxHeight, Bitmap.Config.RGB_565)
+        val resultBitmap = Bitmap.createBitmap(pxWidth, pxHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(resultBitmap)
         canvas.drawColor(Color.WHITE)
 
@@ -237,16 +257,70 @@ class MainActivity : Activity() {
         return resultBitmap
     }
 
-    private fun printA4Document() {
+    // Simpan PDF langsung ke folder Downloads tanpa melalui dialog Print Spooler
+    private fun saveDirectPdfToDownloads() {
         try {
             val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
             val dpi = selectedDpiStr.toIntOrNull() ?: 300
             val highResBitmap = renderHighResA4Bitmap(dpi)
 
+            // Ukuran standar A4 dalam satuan PostScript points (72 points = 1 inch)
+            val pageWidthPts = ((a4WidthCm / 2.54f) * 72f).roundToInt()
+            val pageHeightPts = ((a4HeightCm / 2.54f) * 72f).roundToInt()
+
+            val pdfDocument = PdfDocument()
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            page.canvas.drawBitmap(highResBitmap, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
+            pdfDocument.finishPage(page)
+
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val fileName = "CetakAan_A4_${dpi}DPI_$timeStamp.pdf"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        pdfDocument.writeTo(out)
+                    }
+                    Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val file = File(dir, fileName)
+                FileOutputStream(file).use { out ->
+                    pdfDocument.writeTo(out)
+                }
+                Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
+            }
+
+            pdfDocument.close()
+        } catch (e: Exception) {
+            showErrorDialog("Gagal menyimpan PDF: ${e.message}")
+        }
+    }
+
+    // Cetak ke Printer Wi-Fi (Brother DCP-T430W) dengan kompatibilitas penuh Android 15
+    private fun printA4Document() {
+        try {
+            val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
+            val dpi = selectedDpiStr.toIntOrNull() ?: 300
+            // Batasi maksimal 300 DPI untuk pengiriman Wi-Fi Direct agar Brother Print Service tidak timeout
+            val wifiDpi = dpi.coerceAtMost(300)
+            val highResBitmap = renderHighResA4Bitmap(wifiDpi)
+
             val printManager = getSystemService(Context.PRINT_SERVICE) as PrintManager
-            val jobName = "CetakAan_PasFoto_A4_${dpi}DPI"
+            val jobName = "CetakAan_PasFoto_A4"
 
             val printAdapter = object : PrintDocumentAdapter() {
+                private var currentAttributes: PrintAttributes? = null
+
                 override fun onLayout(
                     oldAttributes: PrintAttributes?,
                     newAttributes: PrintAttributes,
@@ -254,12 +328,13 @@ class MainActivity : Activity() {
                     callback: LayoutResultCallback,
                     extras: Bundle?
                 ) {
+                    currentAttributes = newAttributes
                     if (cancellationSignal?.isCanceled == true) {
                         callback.onLayoutCancelled()
                         return
                     }
                     val info = PrintDocumentInfo.Builder("$jobName.pdf")
-                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO)
                         .setPageCount(1)
                         .build()
                     callback.onLayoutFinished(info, true)
@@ -271,34 +346,43 @@ class MainActivity : Activity() {
                     cancellationSignal: CancellationSignal?,
                     callback: WriteResultCallback
                 ) {
-                    val pdfDocument = PrintedPdfDocument(
-                        this@MainActivity,
-                        PrintAttributes.Builder()
-                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                            .setResolution(PrintAttributes.Resolution("res", "print", dpi, dpi))
-                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                            .build()
-                    )
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+
+                    val attrs = currentAttributes ?: PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build()
+
+                    val pdfDocument = PrintedPdfDocument(this@MainActivity, attrs)
                     val page = pdfDocument.startPage(0)
                     val pageCanvas = page.canvas
+
+                    // Gambar penuh mengikuti area halaman aktif (mendukung A4 maupun A4s Borderless)
                     val destRect = Rect(0, 0, pageCanvas.width, pageCanvas.height)
                     pageCanvas.drawBitmap(highResBitmap, null, destRect, null)
                     pdfDocument.finishPage(page)
 
                     try {
-                        pdfDocument.writeTo(FileOutputStream(destination.fileDescriptor))
+                        FileOutputStream(destination.fileDescriptor).use { outStream ->
+                            pdfDocument.writeTo(outStream)
+                            outStream.flush()
+                        }
                         callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
                     } catch (e: Exception) {
                         callback.onWriteFailed(e.message)
                     } finally {
                         pdfDocument.close()
-                        highResBitmap.recycle()
+                        // Sengaja TIDAK memanggil highResBitmap.recycle() di sini agar bisa dicetak ulang saat ganti printer
                     }
                 }
             }
 
             val printAttributes = PrintAttributes.Builder()
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
                 .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                 .build()
 
