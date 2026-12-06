@@ -6,6 +6,28 @@
     android:background="#E9ECEF"
     android:padding="8dp">
 
+    <!-- Baris Header Permanen di Pojok Kanan Atas -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="end|center_vertical"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/tvBrandHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="PHOTOLAB Aisy_Printing"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:textColor="#0B5ED7"
+            android:letterSpacing="0.03"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
+            android:background="#DDE8FA" />
+    </LinearLayout>
+
     <!-- Baris 1: Tombol Aksi Utama -->
     <LinearLayout
         android:layout_width="match_parent"
