@@ -7,11 +7,14 @@ import android.view.View
 
 class PhotoItemView(
     context: Context,
-    val originalBitmap: Bitmap,
+    val rawBitmap: Bitmap,
     val widthCm: Float,
     val heightCm: Float,
     var brightness: Float = 0f,
-    var showCutGuide: Boolean = true
+    var contrast: Float = 1f,
+    var saturation: Float = 1f,
+    var showCutGuide: Boolean = true,
+    var activeBitmap: Bitmap = rawBitmap
 ) : View(context) {
 
     var isSelectedPhoto: Boolean = false
@@ -38,27 +41,51 @@ class PhotoItemView(
     var onSelected: ((PhotoItemView) -> Unit)? = null
 
     init {
-        updateBrightness(brightness)
+        applyColorAdjustments(brightness, contrast, saturation)
     }
 
-    fun updateBrightness(value: Float) {
-        brightness = value
-        val cm = ColorMatrix(
+    fun setEditedBitmap(newBmp: Bitmap) {
+        activeBitmap = newBmp
+        invalidate()
+    }
+
+    fun resetOriginalBitmap() {
+        activeBitmap = rawBitmap
+        invalidate()
+    }
+
+    fun buildColorMatrix(): ColorMatrix {
+        // 1. Matriks Saturasi
+        val satMatrix = ColorMatrix().apply {
+            setSaturation(saturation)
+        }
+        // 2. Matriks Kontras & Kecerahan
+        val scale = contrast
+        val translate = (-0.5f * scale + 0.5f) * 255f + brightness
+        val bcMatrix = ColorMatrix(
             floatArrayOf(
-                1f, 0f, 0f, 0f, brightness,
-                0f, 1f, 0f, 0f, brightness,
-                0f, 0f, 1f, 0f, brightness,
+                scale, 0f, 0f, 0f, translate,
+                0f, scale, 0f, 0f, translate,
+                0f, 0f, scale, 0f, translate,
                 0f, 0f, 0f, 1f, 0f
             )
         )
-        photoPaint.colorFilter = ColorMatrixColorFilter(cm)
+        satMatrix.postConcat(bcMatrix)
+        return satMatrix
+    }
+
+    fun applyColorAdjustments(b: Float, c: Float, s: Float) {
+        brightness = b
+        contrast = c
+        saturation = s
+        photoPaint.colorFilter = ColorMatrixColorFilter(buildColorMatrix())
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val destRect = Rect(0, 0, width, height)
-        canvas.drawBitmap(originalBitmap, null, destRect, photoPaint)
+        canvas.drawBitmap(activeBitmap, null, destRect, photoPaint)
 
         if (showCutGuide) {
             canvas.drawRect(0.5f, 0.5f, width - 0.5f, height - 0.5f, cutGuidePaint)
