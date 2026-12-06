@@ -26,6 +26,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -33,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var a4Paper: FrameLayout
     private lateinit var seekBrightness: SeekBar
     private lateinit var tvBrightnessVal: TextView
+    private lateinit var seekContrast: SeekBar
+    private lateinit var seekSaturation: SeekBar
     private lateinit var spinnerDpi: Spinner
     private lateinit var cbCutGuide: CheckBox
     private var selectedPhoto: PhotoItemView? = null
@@ -58,6 +61,8 @@ class MainActivity : Activity() {
             a4Paper = findViewById(R.id.a4Paper)
             seekBrightness = findViewById(R.id.seekBrightness)
             tvBrightnessVal = findViewById(R.id.tvBrightnessVal)
+            seekContrast = findViewById(R.id.seekContrast)
+            seekSaturation = findViewById(R.id.seekSaturation)
             spinnerDpi = findViewById(R.id.spinnerDpi)
             cbCutGuide = findViewById(R.id.cbCutGuide)
 
@@ -66,8 +71,8 @@ class MainActivity : Activity() {
 
             val container = findViewById<FrameLayout>(R.id.canvasContainer)
             container.post {
-                val maxW = (container.width - 24).coerceAtLeast(100)
-                val maxH = (container.height - 24).coerceAtLeast(140)
+                val maxW = (container.width - 20).coerceAtLeast(100)
+                val maxH = (container.height - 20).coerceAtLeast(140)
                 val ratio = a4HeightCm / a4WidthCm
                 var paperW = maxW
                 var paperH = (paperW * ratio).roundToInt()
@@ -84,6 +89,23 @@ class MainActivity : Activity() {
                     child.showCutGuide = isChecked
                     child.invalidate()
                 }
+            }
+
+            // Tombol Ganti Latar Belakang Merah (#DB1514) & Biru (#0B5ED7)
+            findViewById<Button>(R.id.btnBgRed).setOnClickListener {
+                applyBackgroundReplace(Color.parseColor("#DB1514"))
+            }
+            findViewById<Button>(R.id.btnBgBlue).setOnClickListener {
+                applyBackgroundReplace(Color.parseColor("#0B5ED7"))
+            }
+            findViewById<Button>(R.id.btnBgReset).setOnClickListener {
+                val current = selectedPhoto
+                if (current == null) {
+                    Toast.makeText(this, "Ketuk foto yang ingin dikembalikan dulu", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                current.resetOriginalBitmap()
+                Toast.makeText(this, "Background dikembalikan ke asli", Toast.LENGTH_SHORT).show()
             }
 
             findViewById<Button>(R.id.btnAddPhoto).setOnClickListener {
@@ -114,10 +136,19 @@ class MainActivity : Activity() {
                 } else {
                     current.y
                 }
-                addPhotoToA4(current.originalBitmap, current.widthCm, current.heightCm, current.brightness, nextX, nextY)
+                addPhotoToA4(
+                    current.rawBitmap,
+                    current.activeBitmap,
+                    current.widthCm,
+                    current.heightCm,
+                    current.brightness,
+                    current.contrast,
+                    current.saturation,
+                    nextX,
+                    nextY
+                )
             }
 
-            // Fitur Susun Otomatis (Auto-Grid)
             findViewById<Button>(R.id.btnAutoGrid).setOnClickListener {
                 val current = selectedPhoto
                 if (current == null) {
@@ -134,15 +165,21 @@ class MainActivity : Activity() {
                 }
             }
 
-            seekBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            // Listener 3 Pengatur Warna: Kecerahan, Kontras, Saturasi
+            val colorSeekListener = object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val brightnessVal = (progress - 100).toFloat()
-                    tvBrightnessVal.text = brightnessVal.toInt().toString()
-                    selectedPhoto?.updateBrightness(brightnessVal)
+                    val bVal = (seekBrightness.progress - 100).toFloat()
+                    tvBrightnessVal.text = bVal.toInt().toString()
+                    val cVal = 0.5f + (seekContrast.progress / 100f) // Rentang 0.5x sampai 1.5x (normal = 1.0x)
+                    val sVal = seekSaturation.progress / 100f       // Rentang 0.0x sampai 2.0x (normal = 1.0x)
+                    selectedPhoto?.applyColorAdjustments(bVal, cVal, sVal)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            })
+            }
+            seekBrightness.setOnSeekBarChangeListener(colorSeekListener)
+            seekContrast.setOnSeekBarChangeListener(colorSeekListener)
+            seekSaturation.setOnSeekBarChangeListener(colorSeekListener)
 
             findViewById<Button>(R.id.btnPrint).setOnClickListener {
                 if (a4Paper.childCount == 0) {
@@ -169,6 +206,89 @@ class MainActivity : Activity() {
         }
     }
 
+    // Ganti Background Otomatis (Edge Flood-Fill dengan toleransi bayangan halus)
+    private fun applyBackgroundReplace(targetColor: Int) {
+        val current = selectedPhoto
+        if (current == null) {
+            Toast.makeText(this, "Ketuk pas foto di kertas A4 terlebih dahulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val replaced = replaceBackgroundFloodFill(current.rawBitmap, targetColor, tolerance = 52)
+            current.setEditedBitmap(replaced)
+            val colorName = if (targetColor == Color.parseColor("#DB1514")) "Merah" else "Biru"
+            Toast.makeText(this, "Background diubah ke $colorName", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            showErrorDialog("Gagal mengganti background: ${e.message}")
+        }
+    }
+
+    private fun replaceBackgroundFloodFill(src: Bitmap, newBgColor: Int, tolerance: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val visited = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var head = 0
+        var tail = 0
+
+        fun pushIfValid(x: Int, y: Int, refR: Int, refG: Int, refB: Int) {
+            if (x < 0 || x >= w || y < 0 || y >= h) return
+            val idx = y * w + x
+            if (visited[idx]) return
+            val c = pixels[idx]
+            val dr = abs(Color.red(c) - refR)
+            val dg = abs(Color.green(c) - refG)
+            val db = abs(Color.blue(c) - refB)
+            if (dr + dg + db <= tolerance * 3) {
+                visited[idx] = true
+                queue[tail++] = idx
+            }
+        }
+
+        // Ambil titik awal dari pinggir atas, kiri atas, dan kanan atas (area background pas foto)
+        val seedCoords = listOf(
+            Pair(2, 2),
+            Pair(w - 3, 2),
+            Pair(w / 2, 2),
+            Pair(2, h / 3),
+            Pair(w - 3, h / 3)
+        )
+
+        for ((sx, sy) in seedCoords) {
+            if (sx in 0 until w && sy in 0 until h) {
+                val sIdx = sy * w + sx
+                if (!visited[sIdx]) {
+                    visited[sIdx] = true
+                    queue[tail++] = sIdx
+                }
+            }
+        }
+
+        while (head < tail) {
+            val idx = queue[head++]
+            val cx = idx % w
+            val cy = idx / w
+            val c = pixels[idx]
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
+
+            pixels[idx] = newBgColor
+
+            pushIfValid(cx + 1, cy, r, g, b)
+            pushIfValid(cx - 1, cy, r, g, b)
+            pushIfValid(cx, cy + 1, r, g, b)
+            pushIfValid(cx, cy - 1, r, g, b)
+        }
+
+        val outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        outBitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        return outBitmap
+    }
+
     private fun showAutoGridDialog(sample: PhotoItemView) {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -193,8 +313,8 @@ class MainActivity : Activity() {
 
     private fun arrangeAutoGrid(sample: PhotoItemView, totalCount: Int) {
         val pxPerCm = a4Paper.width.toFloat() / a4WidthCm
-        val marginPx = 0.8f * pxPerCm   // Margin pinggir kertas 8 mm
-        val gapPx = 0.3f * pxPerCm      // Jarak potong antar foto 3 mm
+        val marginPx = 0.8f * pxPerCm
+        val gapPx = 0.3f * pxPerCm
         val itemW = (sample.widthCm * pxPerCm).roundToInt().coerceAtLeast(20)
         val itemH = (sample.heightCm * pxPerCm).roundToInt().coerceAtLeast(20)
 
@@ -214,7 +334,17 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Kertas penuh, tertata $placed dari $totalCount foto", Toast.LENGTH_SHORT).show()
                 break
             }
-            addPhotoToA4(sample.originalBitmap, sample.widthCm, sample.heightCm, sample.brightness, curX, curY)
+            addPhotoToA4(
+                sample.rawBitmap,
+                sample.activeBitmap,
+                sample.widthCm,
+                sample.heightCm,
+                sample.brightness,
+                sample.contrast,
+                sample.saturation,
+                curX,
+                curY
+            )
             curX += itemW + gapPx
             placed++
         }
@@ -236,7 +366,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // Layar Crop Interaktif (Geser dengan 1 jari & Zoom dengan 2 jari)
     private fun showInteractiveCropDialog(srcBitmap: Bitmap, targetW: Float, targetH: Float) {
         val cropView = InteractiveCropView(this, srcBitmap, targetW / targetH)
         val layout = LinearLayout(this).apply {
@@ -261,7 +390,7 @@ class MainActivity : Activity() {
             .setCancelable(false)
             .setPositiveButton("Potong & Tempel") { _, _ ->
                 val cropped = cropView.getCroppedBitmap()
-                addPhotoToA4(cropped, targetW, targetH, 0f, 20f, 20f)
+                addPhotoToA4(cropped, cropped, targetW, targetH, 0f, 1.0f, 1.0f, 20f, 20f)
             }
             .setNegativeButton("Batal", null)
             .show()
@@ -287,13 +416,25 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addPhotoToA4(bitmap: Bitmap, wCm: Float, hCm: Float, brightness: Float, posX: Float, posY: Float) {
+    private fun addPhotoToA4(
+        rawBmp: Bitmap,
+        activeBmp: Bitmap,
+        wCm: Float,
+        hCm: Float,
+        brightness: Float,
+        contrast: Float,
+        saturation: Float,
+        posX: Float,
+        posY: Float
+    ) {
         val paperWidthPx = a4Paper.width.coerceAtLeast(300)
         val pxPerCm = paperWidthPx / a4WidthCm
         val viewW = (wCm * pxPerCm).roundToInt().coerceAtLeast(20)
         val viewH = (hCm * pxPerCm).roundToInt().coerceAtLeast(20)
 
-        val photoView = PhotoItemView(this, bitmap, wCm, hCm, brightness, cbCutGuide.isChecked).apply {
+        val photoView = PhotoItemView(
+            this, rawBmp, wCm, hCm, brightness, contrast, saturation, cbCutGuide.isChecked, activeBmp
+        ).apply {
             layoutParams = FrameLayout.LayoutParams(viewW, viewH)
             x = posX
             y = posY
@@ -307,8 +448,10 @@ class MainActivity : Activity() {
         selectedPhoto?.isSelectedPhoto = false
         selectedPhoto = photo
         photo.isSelectedPhoto = true
-        seekBrightness.progress = (photo.brightness + 100).toInt()
+        seekBrightness.progress = (photo.brightness + 100).toInt().coerceIn(0, 200)
         tvBrightnessVal.text = photo.brightness.toInt().toString()
+        seekContrast.progress = ((photo.contrast - 0.5f) * 100f).roundToInt().coerceIn(0, 100)
+        seekSaturation.progress = (photo.saturation * 100f).roundToInt().coerceIn(0, 200)
     }
 
     private fun renderHighResA4Bitmap(dpi: Int): Bitmap {
@@ -337,17 +480,9 @@ class MainActivity : Activity() {
             val bottom = top + (child.height * scaleY)
 
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val cm = ColorMatrix(
-                floatArrayOf(
-                    1f, 0f, 0f, 0f, child.brightness,
-                    0f, 1f, 0f, 0f, child.brightness,
-                    0f, 0f, 1f, 0f, child.brightness,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-            paint.colorFilter = ColorMatrixColorFilter(cm)
+            paint.colorFilter = ColorMatrixColorFilter(child.buildColorMatrix())
             val rect = RectF(left, top, right, bottom)
-            canvas.drawBitmap(child.originalBitmap, null, rect, paint)
+            canvas.drawBitmap(child.activeBitmap, null, rect, paint)
 
             if (drawCutGuide) {
                 canvas.drawRect(rect, cutPaint)
@@ -493,7 +628,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    // Komponen Kanvas Crop Interaktif (Pinch-to-Zoom & Drag)
     class InteractiveCropView(
         context: Context,
         private val bitmap: Bitmap,
@@ -573,13 +707,11 @@ class MainActivity : Activity() {
             imgMatrix.postTranslate(transX, transY)
             canvas.drawBitmap(bitmap, imgMatrix, Paint(Paint.FILTER_BITMAP_FLAG))
 
-            // Gelapkan area di luar kotak potong
             canvas.drawRect(0f, 0f, width.toFloat(), cropRect.top, dimPaint)
             canvas.drawRect(0f, cropRect.bottom, width.toFloat(), height.toFloat(), dimPaint)
             canvas.drawRect(0f, cropRect.top, cropRect.left, cropRect.bottom, dimPaint)
             canvas.drawRect(cropRect.right, cropRect.top, width.toFloat(), cropRect.bottom, dimPaint)
 
-            // Bingkai putih & garis bantu sepertiga (rule of thirds)
             canvas.drawRect(cropRect, framePaint)
             val thirdW = cropRect.width() / 3f
             val thirdH = cropRect.height() / 3f
