@@ -10,7 +10,8 @@ class PhotoItemView(
     val originalBitmap: Bitmap,
     val widthCm: Float,
     val heightCm: Float,
-    var brightness: Float = 0f
+    var brightness: Float = 0f,
+    var showCutGuide: Boolean = true
 ) : View(context) {
 
     var isSelectedPhoto: Boolean = false
@@ -23,6 +24,12 @@ class PhotoItemView(
         color = Color.parseColor("#0D6EFD")
         style = Paint.Style.STROKE
         strokeWidth = 5f
+    }
+
+    private val cutGuidePaint = Paint().apply {
+        color = Color.parseColor("#888888")
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
     }
 
     private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -52,8 +59,12 @@ class PhotoItemView(
         super.onDraw(canvas)
         val destRect = Rect(0, 0, width, height)
         canvas.drawBitmap(originalBitmap, null, destRect, photoPaint)
+
+        if (showCutGuide) {
+            canvas.drawRect(0.5f, 0.5f, width - 0.5f, height - 0.5f, cutGuidePaint)
+        }
         if (isSelectedPhoto) {
-            canvas.drawRect(2f, 2f, width - 2f, height - 2f, borderPaint)
+            canvas.drawRect(2.5f, 2.5f, width - 2.5f, height - 2.5f, borderPaint)
         }
     }
 
