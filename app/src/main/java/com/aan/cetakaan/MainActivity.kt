@@ -22,6 +22,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.*
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -91,7 +92,6 @@ class MainActivity : Activity() {
                 }
             }
 
-            // Tombol Ganti Latar Belakang Merah (#DB1514) & Biru (#0B5ED7)
             findViewById<Button>(R.id.btnBgRed).setOnClickListener {
                 applyBackgroundReplace(Color.parseColor("#DB1514"))
             }
@@ -165,13 +165,12 @@ class MainActivity : Activity() {
                 }
             }
 
-            // Listener 3 Pengatur Warna: Kecerahan, Kontras, Saturasi
             val colorSeekListener = object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val bVal = (seekBrightness.progress - 100).toFloat()
                     tvBrightnessVal.text = bVal.toInt().toString()
-                    val cVal = 0.5f + (seekContrast.progress / 100f) // Rentang 0.5x sampai 1.5x (normal = 1.0x)
-                    val sVal = seekSaturation.progress / 100f       // Rentang 0.0x sampai 2.0x (normal = 1.0x)
+                    val cVal = 0.5f + (seekContrast.progress / 100f)
+                    val sVal = seekSaturation.progress / 100f
                     selectedPhoto?.applyColorAdjustments(bVal, cVal, sVal)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -187,16 +186,17 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 val opsi = arrayOf(
-                    "Cetak ke Printer Wi-Fi (Brother DCP-T430W)",
-                    "Simpan Langsung ke File PDF (Folder Downloads)"
+                    "Langsung Cetak via Brother Mobile Connect",
+                    "Simpan File PDF ke Folder Downloads",
+                    "Cetak via Layanan Sistem Android (Print Spooler)"
                 )
                 AlertDialog.Builder(this)
                     .setTitle("Pilih Output Cetak")
                     .setItems(opsi) { _, which ->
-                        if (which == 0) {
-                            printA4Document()
-                        } else {
-                            saveDirectPdfToDownloads()
+                        when (which) {
+                            0 -> sendDirectToBrotherApp()
+                            1 -> saveDirectPdfToDownloads()
+                            2 -> printA4Document()
                         }
                     }
                     .show()
@@ -206,7 +206,77 @@ class MainActivity : Activity() {
         }
     }
 
-    // Ganti Background Otomatis (Edge Flood-Fill dengan toleransi bayangan halus)
+    // Membuat file PDF A4 sementara dan langsung mengirimkannya ke aplikasi Brother Mobile Connect
+    private fun sendDirectToBrotherApp() {
+        try {
+            val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
+            val dpi = selectedDpiStr.toIntOrNull() ?: 300
+            val highResBitmap = renderHighResA4Bitmap(dpi)
+
+            val pageWidthPts = ((a4WidthCm / 2.54f) * 72f).roundToInt()
+            val pageHeightPts = ((a4HeightCm / 2.54f) * 72f).roundToInt()
+
+            val pdfDocument = PdfDocument()
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            page.canvas.drawBitmap(highResBitmap, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
+            pdfDocument.finishPage(page)
+
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val pdfFile = File(cacheDir, "AisyPrinting_A4_$timeStamp.pdf")
+            FileOutputStream(pdfFile).use { out ->
+                pdfDocument.writeTo(out)
+            }
+            pdfDocument.close()
+
+            val pdfUri: Uri = FileProvider.getUriForFile(
+                this,
+                "com.aan.cetakaan.fileprovider",
+                pdfFile
+            )
+
+            // Cek paket aplikasi Brother Mobile Connect / Brother iPrint&Scan yang terpasang di HP
+            val brotherPackages = listOf(
+                "com.brother.mfc.mobileconnect",
+                "com.brother.ptouch.iprintandlabel",
+                "com.brother.mfc.brprint"
+            )
+            val installedBrotherPkg = brotherPackages.firstOrNull { pkg ->
+                try {
+                    packageManager.getPackageInfo(pkg, 0)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(pdfUri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (installedBrotherPkg != null) {
+                    setPackage(installedBrotherPkg)
+                }
+            }
+
+            try {
+                startActivity(viewIntent)
+            } catch (_: Exception) {
+                // Jika ACTION_VIEW ditolak oleh versi Brother tertentu, gunakan ACTION_SEND (Bagikan ke Brother)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, pdfUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (installedBrotherPkg != null) {
+                        setPackage(installedBrotherPkg)
+                    }
+                }
+                startActivity(Intent.createChooser(sendIntent, "Buka dengan Brother Mobile Connect"))
+            }
+        } catch (e: Exception) {
+            showErrorDialog("Gagal membuka Brother Mobile Connect:\n${e.message}\n\nPastikan file_paths.xml dan AndroidManifest.xml sudah diperbarui.")
+        }
+    }
+
     private fun applyBackgroundReplace(targetColor: Int) {
         val current = selectedPhoto
         if (current == null) {
@@ -248,7 +318,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Ambil titik awal dari pinggir atas, kiri atas, dan kanan atas (area background pas foto)
         val seedCoords = listOf(
             Pair(2, 2),
             Pair(w - 3, 2),
@@ -507,7 +576,7 @@ class MainActivity : Activity() {
             pdfDocument.finishPage(page)
 
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val fileName = "CetakAan_A4_${dpi}DPI_$timeStamp.pdf"
+            val fileName = "AisyPrinting_A4_${dpi}DPI_$timeStamp.pdf"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
@@ -546,7 +615,7 @@ class MainActivity : Activity() {
             val highResBitmap = renderHighResA4Bitmap(wifiDpi)
 
             val printManager = getSystemService(Context.PRINT_SERVICE) as PrintManager
-            val jobName = "CetakAan_PasFoto_A4"
+            val jobName = "AisyPrinting_PasFoto_A4"
 
             val printAdapter = object : PrintDocumentAdapter() {
                 private var currentAttributes: PrintAttributes? = null
