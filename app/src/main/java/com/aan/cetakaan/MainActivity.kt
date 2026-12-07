@@ -16,7 +16,9 @@ import android.os.ParcelFileDescriptor
 import android.print.*
 import android.print.pdf.PrintedPdfDocument
 import android.provider.MediaStore
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -32,6 +34,12 @@ import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
 
+    // --- KOMPONEN TAB PAS FOTO ---
+    private lateinit var layoutTabPhoto: LinearLayout
+    private lateinit var layoutTabUndangan: LinearLayout
+    private lateinit var btnTabPhoto: Button
+    private lateinit var btnTabUndangan: Button
+
     private lateinit var a4Paper: FrameLayout
     private lateinit var seekBrightness: SeekBar
     private lateinit var tvBrightnessVal: TextView
@@ -45,7 +53,27 @@ class MainActivity : Activity() {
 
     private val a4WidthCm = 21.0f
     private val a4HeightCm = 29.7f
+    private val f4LandWidthCm = 33.0f
+    private val f4LandHeightCm = 21.5f
+
     private val PICK_IMAGE_CODE = 101
+    private val PICK_FRAME_CODE = 102
+
+    // --- KOMPONEN TAB UNDANGAN ---
+    private lateinit var spinnerKategoriUndangan: Spinner
+    private lateinit var ivPreviewUndangan: ImageView
+    private lateinit var etUndKeluargaAtas: EditText
+    private lateinit var etUndJudulAcara: EditText
+    private lateinit var cbNoSumbangan: CheckBox
+    private lateinit var etUndPembuka: EditText
+    private lateinit var etUndNamaUtama: EditText
+    private lateinit var etUndHari: EditText
+    private lateinit var etUndTanggal: EditText
+    private lateinit var etUndJam: EditText
+    private lateinit var etUndTempat1: EditText
+    private lateinit var etUndTempat2: EditText
+    private lateinit var etUndKeluargaBawah: EditText
+    private var customUndanganFrame: Bitmap? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,183 +87,524 @@ class MainActivity : Activity() {
         try {
             setContentView(R.layout.activity_main)
 
-            a4Paper = findViewById(R.id.a4Paper)
-            seekBrightness = findViewById(R.id.seekBrightness)
-            tvBrightnessVal = findViewById(R.id.tvBrightnessVal)
-            seekContrast = findViewById(R.id.seekContrast)
-            seekSaturation = findViewById(R.id.seekSaturation)
-            spinnerDpi = findViewById(R.id.spinnerDpi)
-            cbCutGuide = findViewById(R.id.cbCutGuide)
+            layoutTabPhoto = findViewById(R.id.layoutTabPhoto)
+            layoutTabUndangan = findViewById(R.id.layoutTabUndangan)
+            btnTabPhoto = findViewById(R.id.btnTabPhoto)
+            btnTabUndangan = findViewById(R.id.btnTabUndangan)
 
-            val dpiOptions = arrayOf("300 DPI", "450 DPI", "600 DPI")
-            spinnerDpi.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dpiOptions)
-
-            val container = findViewById<FrameLayout>(R.id.canvasContainer)
-            container.post {
-                val maxW = (container.width - 20).coerceAtLeast(100)
-                val maxH = (container.height - 20).coerceAtLeast(140)
-                val ratio = a4HeightCm / a4WidthCm
-                var paperW = maxW
-                var paperH = (paperW * ratio).roundToInt()
-                if (paperH > maxH) {
-                    paperH = maxH
-                    paperW = (paperH / ratio).roundToInt()
-                }
-                a4Paper.layoutParams = FrameLayout.LayoutParams(paperW, paperH, Gravity.CENTER)
+            btnTabPhoto.setOnClickListener {
+                layoutTabPhoto.visibility = View.VISIBLE
+                layoutTabUndangan.visibility = View.GONE
+                btnTabPhoto.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0B5ED7"))
+                btnTabUndangan.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#6C757D"))
             }
 
-            cbCutGuide.setOnCheckedChangeListener { _, isChecked ->
-                for (i in 0 until a4Paper.childCount) {
-                    val child = a4Paper.getChildAt(i) as? PhotoItemView ?: continue
-                    child.showCutGuide = isChecked
-                    child.invalidate()
-                }
+            btnTabUndangan.setOnClickListener {
+                layoutTabPhoto.visibility = View.GONE
+                layoutTabUndangan.visibility = View.VISIBLE
+                btnTabUndangan.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0B5ED7"))
+                btnTabPhoto.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#6C757D"))
+                updateUndanganPreview()
             }
 
-            findViewById<Button>(R.id.btnBgRed).setOnClickListener {
-                applyBackgroundReplace(Color.parseColor("#DB1514"))
-            }
-            findViewById<Button>(R.id.btnBgBlue).setOnClickListener {
-                applyBackgroundReplace(Color.parseColor("#0B5ED7"))
-            }
-            findViewById<Button>(R.id.btnBgReset).setOnClickListener {
-                val current = selectedPhoto
-                if (current == null) {
-                    Toast.makeText(this, "Ketuk foto yang ingin dikembalikan dulu", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                current.resetOriginalBitmap()
-                Toast.makeText(this, "Background dikembalikan ke asli", Toast.LENGTH_SHORT).show()
-            }
+            initPhotoTab()
+            initUndanganTab()
 
-            findViewById<Button>(R.id.btnAddPhoto).setOnClickListener {
-                val checkedId = findViewById<RadioGroup>(R.id.rgSize).checkedRadioButtonId
-                when (checkedId) {
-                    R.id.rb2x3 -> { pendingWidthCm = 2.0f; pendingHeightCm = 3.0f }
-                    R.id.rb3x4 -> { pendingWidthCm = 3.0f; pendingHeightCm = 4.0f }
-                    R.id.rb4x6 -> { pendingWidthCm = 4.0f; pendingHeightCm = 6.0f }
-                }
-                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "image/*"
-                }
-                startActivityForResult(Intent.createChooser(intent, "Pilih Foto"), PICK_IMAGE_CODE)
-            }
-
-            findViewById<Button>(R.id.btnDuplicate).setOnClickListener {
-                val current = selectedPhoto
-                if (current == null) {
-                    Toast.makeText(this, "Ketuk salah satu foto di kertas A4 dulu", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val gapPx = (0.3f * (a4Paper.width / a4WidthCm))
-                val nextX = (current.x + current.width + gapPx).let {
-                    if (it + current.width > a4Paper.width) gapPx else it
-                }
-                val nextY = if (nextX == gapPx) {
-                    (current.y + current.height + gapPx).coerceAtMost((a4Paper.height - current.height).toFloat().coerceAtLeast(0f))
-                } else {
-                    current.y
-                }
-                addPhotoToA4(
-                    current.rawBitmap,
-                    current.activeBitmap,
-                    current.widthCm,
-                    current.heightCm,
-                    current.brightness,
-                    current.contrast,
-                    current.saturation,
-                    nextX,
-                    nextY
-                )
-            }
-
-            findViewById<Button>(R.id.btnAutoGrid).setOnClickListener {
-                val current = selectedPhoto
-                if (current == null) {
-                    Toast.makeText(this, "Ketuk salah satu foto sebagai contoh terlebih dahulu", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                showAutoGridDialog(current)
-            }
-
-            findViewById<Button>(R.id.btnDelete).setOnClickListener {
-                selectedPhoto?.let {
-                    a4Paper.removeView(it)
-                    selectedPhoto = null
-                }
-            }
-
-            val colorSeekListener = object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val bVal = (seekBrightness.progress - 100).toFloat()
-                    tvBrightnessVal.text = bVal.toInt().toString()
-                    val cVal = 0.5f + (seekContrast.progress / 100f)
-                    val sVal = seekSaturation.progress / 100f
-                    selectedPhoto?.applyColorAdjustments(bVal, cVal, sVal)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            }
-            seekBrightness.setOnSeekBarChangeListener(colorSeekListener)
-            seekContrast.setOnSeekBarChangeListener(colorSeekListener)
-            seekSaturation.setOnSeekBarChangeListener(colorSeekListener)
-
-            findViewById<Button>(R.id.btnPrint).setOnClickListener {
-                if (a4Paper.childCount == 0) {
-                    Toast.makeText(this, "Kertas A4 masih kosong", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val opsi = arrayOf(
-                    "Langsung Cetak via Brother Mobile Connect",
-                    "Simpan File PDF ke Folder Downloads",
-                    "Cetak via Layanan Sistem Android (Print Spooler)"
-                )
-                AlertDialog.Builder(this)
-                    .setTitle("Pilih Output Cetak")
-                    .setItems(opsi) { _, which ->
-                        when (which) {
-                            0 -> sendDirectToBrotherApp()
-                            1 -> saveDirectPdfToDownloads()
-                            2 -> printA4Document()
-                        }
-                    }
-                    .show()
-            }
         } catch (e: Exception) {
             showErrorDialog("Error Layar Utama:\n${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
-    // Membuat file PDF A4 sementara dan langsung mengirimkannya ke aplikasi Brother Mobile Connect
-    private fun sendDirectToBrotherApp() {
-        try {
-            val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
-            val dpi = selectedDpiStr.toIntOrNull() ?: 300
-            val highResBitmap = renderHighResA4Bitmap(dpi)
+    // =========================================================================
+    // INISIALISASI TAB 1: PAS FOTO (A4)
+    // =========================================================================
+    private fun initPhotoTab() {
+        a4Paper = findViewById(R.id.a4Paper)
+        seekBrightness = findViewById(R.id.seekBrightness)
+        tvBrightnessVal = findViewById(R.id.tvBrightnessVal)
+        seekContrast = findViewById(R.id.seekContrast)
+        seekSaturation = findViewById(R.id.seekSaturation)
+        spinnerDpi = findViewById(R.id.spinnerDpi)
+        cbCutGuide = findViewById(R.id.cbCutGuide)
 
-            val pageWidthPts = ((a4WidthCm / 2.54f) * 72f).roundToInt()
-            val pageHeightPts = ((a4HeightCm / 2.54f) * 72f).roundToInt()
+        val dpiOptions = arrayOf("300 DPI", "450 DPI", "600 DPI")
+        spinnerDpi.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dpiOptions)
+
+        val container = findViewById<FrameLayout>(R.id.canvasContainer)
+        container.post {
+            val maxW = (container.width - 20).coerceAtLeast(100)
+            val maxH = (container.height - 20).coerceAtLeast(140)
+            val ratio = a4HeightCm / a4WidthCm
+            var paperW = maxW
+            var paperH = (paperW * ratio).roundToInt()
+            if (paperH > maxH) {
+                paperH = maxH
+                paperW = (paperH / ratio).roundToInt()
+            }
+            a4Paper.layoutParams = FrameLayout.LayoutParams(paperW, paperH, Gravity.CENTER)
+        }
+
+        cbCutGuide.setOnCheckedChangeListener { _, isChecked ->
+            for (i in 0 until a4Paper.childCount) {
+                val child = a4Paper.getChildAt(i) as? PhotoItemView ?: continue
+                child.showCutGuide = isChecked
+                child.invalidate()
+            }
+        }
+
+        findViewById<Button>(R.id.btnBgRed).setOnClickListener {
+            applyBackgroundReplace(Color.parseColor("#DB1514"))
+        }
+        findViewById<Button>(R.id.btnBgBlue).setOnClickListener {
+            applyBackgroundReplace(Color.parseColor("#0B5ED7"))
+        }
+        findViewById<Button>(R.id.btnBgReset).setOnClickListener {
+            val current = selectedPhoto
+            if (current == null) {
+                Toast.makeText(this, "Ketuk foto yang ingin dikembalikan dulu", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            current.resetOriginalBitmap()
+            Toast.makeText(this, "Background dikembalikan ke asli", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<Button>(R.id.btnAddPhoto).setOnClickListener {
+            val checkedId = findViewById<RadioGroup>(R.id.rgSize).checkedRadioButtonId
+            when (checkedId) {
+                R.id.rb2x3 -> { pendingWidthCm = 2.0f; pendingHeightCm = 3.0f }
+                R.id.rb3x4 -> { pendingWidthCm = 3.0f; pendingHeightCm = 4.0f }
+                R.id.rb4x6 -> { pendingWidthCm = 4.0f; pendingHeightCm = 6.0f }
+            }
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+            startActivityForResult(Intent.createChooser(intent, "Pilih Foto"), PICK_IMAGE_CODE)
+        }
+
+        findViewById<Button>(R.id.btnDuplicate).setOnClickListener {
+            val current = selectedPhoto ?: return@setOnClickListener
+            val gapPx = (0.3f * (a4Paper.width / a4WidthCm))
+            val nextX = (current.x + current.width + gapPx).let {
+                if (it + current.width > a4Paper.width) gapPx else it
+            }
+            val nextY = if (nextX == gapPx) {
+                (current.y + current.height + gapPx).coerceAtMost((a4Paper.height - current.height).toFloat().coerceAtLeast(0f))
+            } else {
+                current.y
+            }
+            addPhotoToA4(
+                current.rawBitmap, current.activeBitmap, current.widthCm, current.heightCm,
+                current.brightness, current.contrast, current.saturation, nextX, nextY
+            )
+        }
+
+        findViewById<Button>(R.id.btnAutoGrid).setOnClickListener {
+            val current = selectedPhoto
+            if (current == null) {
+                Toast.makeText(this, "Ketuk salah satu foto sebagai contoh terlebih dahulu", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            showAutoGridDialog(current)
+        }
+
+        findViewById<Button>(R.id.btnDelete).setOnClickListener {
+            selectedPhoto?.let {
+                a4Paper.removeView(it)
+                selectedPhoto = null
+            }
+        }
+
+        val colorSeekListener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val bVal = (seekBrightness.progress - 100).toFloat()
+                tvBrightnessVal.text = bVal.toInt().toString()
+                val cVal = 0.5f + (seekContrast.progress / 100f)
+                val sVal = seekSaturation.progress / 100f
+                selectedPhoto?.applyColorAdjustments(bVal, cVal, sVal)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        }
+        seekBrightness.setOnSeekBarChangeListener(colorSeekListener)
+        seekContrast.setOnSeekBarChangeListener(colorSeekListener)
+        seekSaturation.setOnSeekBarChangeListener(colorSeekListener)
+
+        findViewById<Button>(R.id.btnPrint).setOnClickListener {
+            if (a4Paper.childCount == 0) {
+                Toast.makeText(this, "Kertas A4 masih kosong", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val opsi = arrayOf(
+                "Langsung Cetak via Brother Mobile Connect",
+                "Simpan File PDF ke Folder Downloads",
+                "Cetak via Layanan Sistem Android (Print Spooler)"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Pilih Output Cetak Pas Foto (A4)")
+                .setItems(opsi) { _, which ->
+                    val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
+                    val dpi = selectedDpiStr.toIntOrNull() ?: 300
+                    val bmp = renderHighResA4Bitmap(dpi)
+                    when (which) {
+                        0 -> sendBitmapAsPdfToBrother(bmp, a4WidthCm, a4HeightCm, "AisyPrinting_PasFoto_A4")
+                        1 -> saveBitmapAsPdfToDownloads(bmp, a4WidthCm, a4HeightCm, "AisyPrinting_PasFoto_A4_${dpi}DPI")
+                        2 -> printBitmapViaSystem(bmp, PrintAttributes.MediaSize.ISO_A4, "AisyPrinting_PasFoto_A4")
+                    }
+                }
+                .show()
+        }
+    }
+
+    // =========================================================================
+    // INISIALISASI TAB 2: UNDANGAN KENDUREN (F4 LANDSCAPE 2-IN-1)
+    // =========================================================================
+    private fun initUndanganTab() {
+        spinnerKategoriUndangan = findViewById(R.id.spinnerKategoriUndangan)
+        ivPreviewUndangan = findViewById(R.id.ivPreviewUndangan)
+        etUndKeluargaAtas = findViewById(R.id.etUndKeluargaAtas)
+        etUndJudulAcara = findViewById(R.id.etUndJudulAcara)
+        cbNoSumbangan = findViewById(R.id.cbNoSumbangan)
+        etUndPembuka = findViewById(R.id.etUndPembuka)
+        etUndNamaUtama = findViewById(R.id.etUndNamaUtama)
+        etUndHari = findViewById(R.id.etUndHari)
+        etUndTanggal = findViewById(R.id.etUndTanggal)
+        etUndJam = findViewById(R.id.etUndJam)
+        etUndTempat1 = findViewById(R.id.etUndTempat1)
+        etUndTempat2 = findViewById(R.id.etUndTempat2)
+        etUndKeluargaBawah = findViewById(R.id.etUndKeluargaBawah)
+
+        val kategoriList = arrayOf(
+            "1. Undangan Walimatul Ursy",
+            "2. Undangan Tahlil 40 Hari",
+            "3. Undangan Tahlil 100 Hari",
+            "4. Undangan Tahlil 1000 Hari",
+            "5. Undangan Tahlil & Haul",
+            "6. Undangan Tahlil 1 Tahun",
+            "7. Undangan Tahlil 2 Tahun",
+            "8. Undangan Khitan",
+            "9. Undangan Walimatul Khamli",
+            "10. Undangan Tasyakuran / Custom"
+        )
+        spinnerKategoriUndangan.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, kategoriList)
+        spinnerKategoriUndangan.setSelection(3) // Default Tahlil 1000 Hari
+
+        spinnerKategoriUndangan.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                applyKategoriPreset(pos)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateUndanganPreview()
+            }
+        }
+
+        listOf(
+            etUndKeluargaAtas, etUndJudulAcara, etUndPembuka, etUndNamaUtama,
+            etUndHari, etUndTanggal, etUndJam, etUndTempat1, etUndTempat2, etUndKeluargaBawah
+        ).forEach { it.addTextChangedListener(watcher) }
+
+        cbNoSumbangan.setOnCheckedChangeListener { _, _ -> updateUndanganPreview() }
+
+        findViewById<Button>(R.id.btnLoadCustomFrame).setOnClickListener {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+            startActivityForResult(Intent.createChooser(intent, "Pilih Gambar Bingkai Kosongan"), PICK_FRAME_CODE)
+        }
+
+        findViewById<Button>(R.id.btnPrintUndangan).setOnClickListener {
+            val opsi = arrayOf(
+                "Langsung Cetak F4 (2 Undangan) via Brother Mobile Connect",
+                "Simpan File PDF F4 (2 Undangan) ke Folder Downloads"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Cetak Undangan F4 Landscape (2-in-1)")
+                .setItems(opsi) { _, which ->
+                    val f4Bitmap = renderF4LandscapeDoubleUndangan(dpi = 300)
+                    if (which == 0) {
+                        sendBitmapAsPdfToBrother(f4Bitmap, f4LandWidthCm, f4LandHeightCm, "AisyPrinting_Undangan_F4")
+                    } else {
+                        saveBitmapAsPdfToDownloads(f4Bitmap, f4LandWidthCm, f4LandHeightCm, "AisyPrinting_Undangan_F4")
+                    }
+                }
+                .show()
+        }
+    }
+
+    private fun applyKategoriPreset(index: Int) {
+        when (index) {
+            0 -> {
+                etUndJudulAcara.setText("Walimatul Ursy")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Walimatul Ursy putra-putri kami :")
+                etUndNamaUtama.setText("Ahmad & Siti")
+                cbNoSumbangan.isChecked = false
+            }
+            1 -> {
+                etUndJudulAcara.setText("Tahlil 40 Hari")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil 40 Hari meninggalnya Almarhum :")
+                cbNoSumbangan.isChecked = true
+            }
+            2 -> {
+                etUndJudulAcara.setText("Tahlil 100 Hari")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil 100 Hari meninggalnya Almarhum :")
+                cbNoSumbangan.isChecked = true
+            }
+            3 -> {
+                etUndJudulAcara.setText("Tahlil 1000 Hari")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :")
+                cbNoSumbangan.isChecked = true
+            }
+            4 -> {
+                etUndJudulAcara.setText("Tahlil & Haul")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil & Haul Almarhum :")
+                cbNoSumbangan.isChecked = true
+            }
+            5 -> {
+                etUndJudulAcara.setText("Tahlil 1 Tahun")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil 1 Tahun meninggalnya Almarhum :")
+                cbNoSumbangan.isChecked = true
+            }
+            6 -> {
+                etUndJudulAcara.setText("Tahlil 2 Tahun")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil 2 Tahun meninggalnya Almarhum :")
+                cbNoSumbangan.isChecked = true
+            }
+            7 -> {
+                etUndJudulAcara.setText("Walimatul Khitan")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Walimatul Khitan putra kami :")
+                etUndNamaUtama.setText("Ananda Muhammad")
+                cbNoSumbangan.isChecked = false
+            }
+            8 -> {
+                etUndJudulAcara.setText("Walimatul Khamli")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tasyakuran Walimatul Khamli (7 Bulanan) :")
+                etUndNamaUtama.setText("Ibu Siti Aminah")
+                cbNoSumbangan.isChecked = true
+            }
+            9 -> {
+                etUndJudulAcara.setText("Tasyakuran")
+                etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tasyakuran keluarga kami :")
+                cbNoSumbangan.isChecked = false
+            }
+        }
+        updateUndanganPreview()
+    }
+
+    private fun updateUndanganPreview() {
+        val previewBmp = renderF4LandscapeDoubleUndangan(dpi = 120)
+        ivPreviewUndangan.setImageBitmap(previewBmp)
+    }
+
+    // Merender 1 Lembar Undangan Sesuai Koordinat Bingkai CorelDRAW Anda
+    private fun renderSingleUndangan(widthPx: Int, heightPx: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.WHITE)
+
+        // 1. Gambar Bingkai Kosongan (Custom dari Galeri atau Bawaan bg_undangan_1)
+        val frameBmp = customUndanganFrame ?: try {
+            BitmapFactory.decodeResource(resources, R.drawable.bg_undangan_1)
+        } catch (_: Exception) {
+            null
+        }
+
+        if (frameBmp != null) {
+            canvas.drawBitmap(frameBmp, null, Rect(0, 0, widthPx, heightPx), Paint(Paint.FILTER_BITMAP_FLAG))
+        } else {
+            // Bingkai darurat otomatis jika file gambar bingkai belum diunggah
+            val borderPaint = Paint().apply {
+                color = Color.BLACK
+                style = Paint.Style.STROKE
+                strokeWidth = widthPx * 0.008f
+            }
+            canvas.drawRect(widthPx * 0.04f, heightPx * 0.03f, widthPx * 0.96f, heightPx * 0.31f, borderPaint)
+            canvas.drawRect(widthPx * 0.04f, heightPx * 0.34f, widthPx * 0.96f, heightPx * 0.97f, borderPaint)
+        }
+
+        val pBoldCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val pItalicCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+            textAlign = Paint.Align.CENTER
+        }
+        val pBoldItalicCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+            textAlign = Paint.Align.CENTER
+        }
+        val pBoldItalicLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+            textAlign = Paint.Align.LEFT
+        }
+
+        // --- BAGIAN ATAS (KOP UNDANGAN) ---
+        // Nama Keluarga Atas (Tepat di bawah tulisan "Keluarga")
+        pBoldCenter.textSize = widthPx * 0.033f
+        canvas.drawText(etUndKeluargaAtas.text.toString(), widthPx * 0.28f, heightPx * 0.105f, pBoldCenter)
+
+        // Judul Acara (Tepat di bawah tulisan "Undangan")
+        pBoldItalicCenter.textSize = widthPx * 0.046f
+        canvas.drawText(etUndJudulAcara.text.toString(), widthPx * 0.27f, heightPx * 0.292f, pBoldItalicCenter)
+
+        // Opsional: TIDAK MENERIMA SUMBANGAN (Di bawah kotak Kepada Yth)
+        if (cbNoSumbangan.isChecked) {
+            val pSansBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                textSize = widthPx * 0.029f
+            }
+            canvas.drawText("TIDAK MENERIMA SUMBANGAN", widthPx * 0.72f, heightPx * 0.273f, pSansBold)
+        }
+
+        // --- BAGIAN BAWAH (ISI UNDANGAN) ---
+        // Salam Pembuka
+        pBoldItalicCenter.textSize = widthPx * 0.026f
+        canvas.drawText("Assalamu'alaikum Wr. Wb.", widthPx * 0.50f, heightPx * 0.382f, pBoldItalicCenter)
+
+        // Kalimat Pembuka (Multi-baris)
+        pItalicCenter.textSize = widthPx * 0.024f
+        val pembukaLines = etUndPembuka.text.toString().split("\n")
+        var curY = heightPx * 0.422f
+        val lineSpacing = heightPx * 0.021f
+        for (line in pembukaLines) {
+            canvas.drawText(line.trim(), widthPx * 0.50f, curY, pItalicCenter)
+            curY += lineSpacing
+        }
+
+        // Nama Utama Besar (Almarhum / Mempelai / Anak)
+        val pNamaBesar = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = widthPx * 0.068f
+        }
+        canvas.drawText(etUndNamaUtama.text.toString(), widthPx * 0.50f, heightPx * 0.530f, pNamaBesar)
+
+        // Keterangan Pelaksanaan
+        pItalicCenter.textSize = widthPx * 0.023f
+        canvas.drawText("Yang Insya Allah akan dilaksanakan pada :", widthPx * 0.50f, heightPx * 0.562f, pItalicCenter)
+
+        // Isi Hari, Tanggal, Jam, Tempat (Tepat di sebelah kanan titik dua ":")
+        pBoldItalicLeft.textSize = widthPx * 0.026f
+        val valX = widthPx * 0.345f
+        canvas.drawText(etUndHari.text.toString(), valX, heightPx * 0.588f, pBoldItalicLeft)
+        canvas.drawText(etUndTanggal.text.toString(), valX, heightPx * 0.611f, pBoldItalicLeft)
+        canvas.drawText(etUndJam.text.toString(), valX, heightPx * 0.634f, pBoldItalicLeft)
+        canvas.drawText(etUndTempat1.text.toString(), valX, heightPx * 0.657f, pBoldItalicLeft)
+        canvas.drawText(etUndTempat2.text.toString(), valX, heightPx * 0.679f, pBoldItalicLeft)
+
+        // Kalimat Penutup Standar
+        pItalicCenter.textSize = widthPx * 0.023f
+        val penutup1 = listOf(
+            "Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila",
+            "Bapak / Saudara berkenan hadir untuk memenuhi undangan kami,",
+            "dan atas kehadirannya kami mengucapkan banyak terima kasih"
+        )
+        var closeY = heightPx * 0.720f
+        for (line in penutup1) {
+            canvas.drawText(line, widthPx * 0.50f, closeY, pItalicCenter)
+            closeY += lineSpacing
+        }
+
+        val penutup2 = listOf(
+            "Demikian undangan kami sampaikan, atas kehadiran Bapak/Saudara",
+            "kami ucapkan terima kasih,",
+            "teriring do'a Jazakumullah Ahsanal Jaza"
+        )
+        closeY += heightPx * 0.014f
+        for (line in penutup2) {
+            canvas.drawText(line, widthPx * 0.50f, closeY, pItalicCenter)
+            closeY += lineSpacing
+        }
+
+        // Salam Penutup & Hormat Kami
+        pBoldItalicCenter.textSize = widthPx * 0.025f
+        canvas.drawText("Wassalamu'alaikum Wr. Wb.", widthPx * 0.50f, heightPx * 0.875f, pBoldItalicCenter)
+        pItalicCenter.textSize = widthPx * 0.024f
+        canvas.drawText("Hormat Kami,", widthPx * 0.50f, heightPx * 0.896f, pItalicCenter)
+
+        val pKelLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = widthPx * 0.025f
+        }
+        canvas.drawText("KELUARGA", widthPx * 0.50f, heightPx * 0.928f, pKelLabel)
+
+        val pKelBawah = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = widthPx * 0.036f
+            isUnderlineText = true
+        }
+        canvas.drawText(etUndKeluargaBawah.text.toString(), widthPx * 0.50f, heightPx * 0.953f, pKelBawah)
+
+        return bmp
+    }
+
+    // Merender Kertas F4 Landscape (33 cm x 21.5 cm) berisi 2 Undangan Kembar Kiri & Kanan
+    private fun renderF4LandscapeDoubleUndangan(dpi: Int): Bitmap {
+        val f4PxW = ((f4LandWidthCm / 2.54f) * dpi).roundToInt()
+        val f4PxH = ((f4LandHeightCm / 2.54f) * dpi).roundToInt()
+
+        val sheet = Bitmap.createBitmap(f4PxW, f4PxH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(Color.WHITE)
+
+        val marginOuter = (0.5f / 2.54f) * dpi
+        val centerGap = (0.6f / 2.54f) * dpi
+        val singleW = ((f4PxW - (marginOuter * 2) - centerGap) / 2f).roundToInt()
+        val singleH = (f4PxH - (marginOuter * 2)).roundToInt()
+
+        val singleUndangan = renderSingleUndangan(singleW, singleH)
+
+        // Undangan Kiri
+        canvas.drawBitmap(singleUndangan, marginOuter, marginOuter, null)
+        // Undangan Kanan
+        canvas.drawBitmap(singleUndangan, marginOuter + singleW + centerGap, marginOuter, null)
+
+        // Garis bantu potong putus-putus di tengah F4
+        val cutPaint = Paint().apply {
+            color = Color.GRAY
+            style = Paint.Style.STROKE
+            strokeWidth = (dpi / 150f).coerceAtLeast(1.5f)
+            pathEffect = DashPathEffect(floatArrayOf(15f, 10f), 0f)
+        }
+        val midX = f4PxW / 2f
+        canvas.drawLine(midX, 0f, midX, f4PxH.toFloat(), cutPaint)
+
+        return sheet
+    }
+
+    // =========================================================================
+    // FUNGSI BANTU PAS FOTO & EKSPOR PDF / BROTHER MOBILE CONNECT
+    // =========================================================================
+    private fun sendBitmapAsPdfToBrother(bmp: Bitmap, widthCm: Float, heightCm: Float, prefixName: String) {
+        try {
+            val pageWidthPts = ((widthCm / 2.54f) * 72f).roundToInt()
+            val pageHeightPts = ((heightCm / 2.54f) * 72f).roundToInt()
 
             val pdfDocument = PdfDocument()
             val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
             val page = pdfDocument.startPage(pageInfo)
-            page.canvas.drawBitmap(highResBitmap, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
+            page.canvas.drawBitmap(bmp, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
             pdfDocument.finishPage(page)
 
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val pdfFile = File(cacheDir, "AisyPrinting_A4_$timeStamp.pdf")
-            FileOutputStream(pdfFile).use { out ->
-                pdfDocument.writeTo(out)
-            }
+            val pdfFile = File(cacheDir, "${prefixName}_$timeStamp.pdf")
+            FileOutputStream(pdfFile).use { out -> pdfDocument.writeTo(out) }
             pdfDocument.close()
 
-            val pdfUri: Uri = FileProvider.getUriForFile(
-                this,
-                "com.aan.cetakaan.fileprovider",
-                pdfFile
-            )
+            val pdfUri: Uri = FileProvider.getUriForFile(this, "com.aan.cetakaan.fileprovider", pdfFile)
 
-            // Cek paket aplikasi Brother Mobile Connect / Brother iPrint&Scan yang terpasang di HP
             val brotherPackages = listOf(
                 "com.brother.mfc.mobileconnect",
                 "com.brother.ptouch.iprintandlabel",
@@ -253,27 +622,131 @@ class MainActivity : Activity() {
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(pdfUri, "application/pdf")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (installedBrotherPkg != null) {
-                    setPackage(installedBrotherPkg)
-                }
+                if (installedBrotherPkg != null) setPackage(installedBrotherPkg)
             }
 
             try {
                 startActivity(viewIntent)
             } catch (_: Exception) {
-                // Jika ACTION_VIEW ditolak oleh versi Brother tertentu, gunakan ACTION_SEND (Bagikan ke Brother)
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"
                     putExtra(Intent.EXTRA_STREAM, pdfUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    if (installedBrotherPkg != null) {
-                        setPackage(installedBrotherPkg)
-                    }
+                    if (installedBrotherPkg != null) setPackage(installedBrotherPkg)
                 }
                 startActivity(Intent.createChooser(sendIntent, "Buka dengan Brother Mobile Connect"))
             }
         } catch (e: Exception) {
-            showErrorDialog("Gagal membuka Brother Mobile Connect:\n${e.message}\n\nPastikan file_paths.xml dan AndroidManifest.xml sudah diperbarui.")
+            showErrorDialog("Gagal membuka Brother Mobile Connect:\n${e.message}")
+        }
+    }
+
+    private fun saveBitmapAsPdfToDownloads(bmp: Bitmap, widthCm: Float, heightCm: Float, prefixName: String) {
+        try {
+            val pageWidthPts = ((widthCm / 2.54f) * 72f).roundToInt()
+            val pageHeightPts = ((heightCm / 2.54f) * 72f).roundToInt()
+
+            val pdfDocument = PdfDocument()
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            page.canvas.drawBitmap(bmp, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
+            pdfDocument.finishPage(page)
+
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val fileName = "${prefixName}_$timeStamp.pdf"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out -> pdfDocument.writeTo(out) }
+                    Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val file = File(dir, fileName)
+                FileOutputStream(file).use { out -> pdfDocument.writeTo(out) }
+                Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
+            }
+            pdfDocument.close()
+        } catch (e: Exception) {
+            showErrorDialog("Gagal menyimpan PDF: ${e.message}")
+        }
+    }
+
+    private fun printBitmapViaSystem(bmp: Bitmap, mediaSize: PrintAttributes.MediaSize, jobName: String) {
+        try {
+            val printManager = getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val printAdapter = object : PrintDocumentAdapter() {
+                private var currentAttributes: PrintAttributes? = null
+
+                override fun onLayout(
+                    oldAttributes: PrintAttributes?,
+                    newAttributes: PrintAttributes,
+                    cancellationSignal: CancellationSignal?,
+                    callback: LayoutResultCallback,
+                    extras: Bundle?
+                ) {
+                    currentAttributes = newAttributes
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback.onLayoutCancelled()
+                        return
+                    }
+                    val info = PrintDocumentInfo.Builder("$jobName.pdf")
+                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO)
+                        .setPageCount(1)
+                        .build()
+                    callback.onLayoutFinished(info, true)
+                }
+
+                override fun onWrite(
+                    pages: Array<out PageRange>?,
+                    destination: ParcelFileDescriptor,
+                    cancellationSignal: CancellationSignal?,
+                    callback: WriteResultCallback
+                ) {
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    val attrs = currentAttributes ?: PrintAttributes.Builder()
+                        .setMediaSize(mediaSize)
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build()
+
+                    val pdfDocument = PrintedPdfDocument(this@MainActivity, attrs)
+                    val page = pdfDocument.startPage(0)
+                    page.canvas.drawBitmap(bmp, null, Rect(0, 0, page.canvas.width, page.canvas.height), null)
+                    pdfDocument.finishPage(page)
+
+                    try {
+                        FileOutputStream(destination.fileDescriptor).use { outStream ->
+                            pdfDocument.writeTo(outStream)
+                            outStream.flush()
+                        }
+                        callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    } catch (e: Exception) {
+                        callback.onWriteFailed(e.message)
+                    } finally {
+                        pdfDocument.close()
+                    }
+                }
+            }
+
+            val printAttributes = PrintAttributes.Builder()
+                .setMediaSize(mediaSize)
+                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                .build()
+
+            printManager.print(jobName, printAdapter, printAttributes)
+        } catch (e: Exception) {
+            showErrorDialog("Error saat mencetak: ${e.message}")
         }
     }
 
@@ -318,14 +791,7 @@ class MainActivity : Activity() {
             }
         }
 
-        val seedCoords = listOf(
-            Pair(2, 2),
-            Pair(w - 3, 2),
-            Pair(w / 2, 2),
-            Pair(2, h / 3),
-            Pair(w - 3, h / 3)
-        )
-
+        val seedCoords = listOf(Pair(2, 2), Pair(w - 3, 2), Pair(w / 2, 2), Pair(2, h / 3), Pair(w - 3, h / 3))
         for ((sx, sy) in seedCoords) {
             if (sx in 0 until w && sy in 0 until h) {
                 val sIdx = sy * w + sx
@@ -344,9 +810,7 @@ class MainActivity : Activity() {
             val r = Color.red(c)
             val g = Color.green(c)
             val b = Color.blue(c)
-
             pixels[idx] = newBgColor
-
             pushIfValid(cx + 1, cy, r, g, b)
             pushIfValid(cx - 1, cy, r, g, b)
             pushIfValid(cx, cy + 1, r, g, b)
@@ -370,7 +834,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Susun Otomatis (Auto-Grid)")
-            .setMessage("Masukkan total jumlah pas foto ukuran ${sample.widthCm.toInt()}x${sample.heightCm.toInt()} cm yang ingin ditata rapi di kertas A4:")
+            .setMessage("Masukkan total jumlah pas foto ukuran ${sample.widthCm.toInt()}x${sample.heightCm.toInt()} cm:")
             .setView(container)
             .setPositiveButton("Susun Sekarang") { _, _ ->
                 val count = input.text.toString().toIntOrNull()?.coerceIn(1, 60) ?: 6
@@ -404,15 +868,8 @@ class MainActivity : Activity() {
                 break
             }
             addPhotoToA4(
-                sample.rawBitmap,
-                sample.activeBitmap,
-                sample.widthCm,
-                sample.heightCm,
-                sample.brightness,
-                sample.contrast,
-                sample.saturation,
-                curX,
-                curY
+                sample.rawBitmap, sample.activeBitmap, sample.widthCm, sample.heightCm,
+                sample.brightness, sample.contrast, sample.saturation, curX, curY
             )
             curX += itemW + gapPx
             placed++
@@ -422,8 +879,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == PICK_IMAGE_CODE && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+
+        if (requestCode == PICK_IMAGE_CODE) {
             try {
                 val rawBitmap = loadOptimizedBitmap(uri)
                 if (rawBitmap != null) {
@@ -431,6 +890,14 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 showErrorDialog("Gagal memproses foto: ${e.message}")
+            }
+        } else if (requestCode == PICK_FRAME_CODE) {
+            try {
+                customUndanganFrame = loadOptimizedBitmap(uri)
+                updateUndanganPreview()
+                Toast.makeText(this, "Bingkai undangan berhasil diganti", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                showErrorDialog("Gagal memuat bingkai: ${e.message}")
             }
         }
     }
@@ -470,8 +937,8 @@ class MainActivity : Activity() {
             val source = ImageDecoder.createSource(contentResolver, uri)
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val maxSide = maxOf(info.size.width, info.size.height)
-                if (maxSide > 1600) {
-                    val scale = 1600f / maxSide
+                if (maxSide > 1800) {
+                    val scale = 1800f / maxSide
                     decoder.setTargetSize(
                         (info.size.width * scale).roundToInt(),
                         (info.size.height * scale).roundToInt()
@@ -486,15 +953,8 @@ class MainActivity : Activity() {
     }
 
     private fun addPhotoToA4(
-        rawBmp: Bitmap,
-        activeBmp: Bitmap,
-        wCm: Float,
-        hCm: Float,
-        brightness: Float,
-        contrast: Float,
-        saturation: Float,
-        posX: Float,
-        posY: Float
+        rawBmp: Bitmap, activeBmp: Bitmap, wCm: Float, hCm: Float,
+        brightness: Float, contrast: Float, saturation: Float, posX: Float, posY: Float
     ) {
         val paperWidthPx = a4Paper.width.coerceAtLeast(300)
         val pxPerCm = paperWidthPx / a4WidthCm
@@ -560,135 +1020,6 @@ class MainActivity : Activity() {
         return resultBitmap
     }
 
-    private fun saveDirectPdfToDownloads() {
-        try {
-            val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
-            val dpi = selectedDpiStr.toIntOrNull() ?: 300
-            val highResBitmap = renderHighResA4Bitmap(dpi)
-
-            val pageWidthPts = ((a4WidthCm / 2.54f) * 72f).roundToInt()
-            val pageHeightPts = ((a4HeightCm / 2.54f) * 72f).roundToInt()
-
-            val pdfDocument = PdfDocument()
-            val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
-            val page = pdfDocument.startPage(pageInfo)
-            page.canvas.drawBitmap(highResBitmap, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
-            pdfDocument.finishPage(page)
-
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val fileName = "AisyPrinting_A4_${dpi}DPI_$timeStamp.pdf"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        pdfDocument.writeTo(out)
-                    }
-                    Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val file = File(dir, fileName)
-                FileOutputStream(file).use { out ->
-                    pdfDocument.writeTo(out)
-                }
-                Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
-            }
-
-            pdfDocument.close()
-        } catch (e: Exception) {
-            showErrorDialog("Gagal menyimpan PDF: ${e.message}")
-        }
-    }
-
-    private fun printA4Document() {
-        try {
-            val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
-            val dpi = selectedDpiStr.toIntOrNull() ?: 300
-            val wifiDpi = dpi.coerceAtMost(300)
-            val highResBitmap = renderHighResA4Bitmap(wifiDpi)
-
-            val printManager = getSystemService(Context.PRINT_SERVICE) as PrintManager
-            val jobName = "AisyPrinting_PasFoto_A4"
-
-            val printAdapter = object : PrintDocumentAdapter() {
-                private var currentAttributes: PrintAttributes? = null
-
-                override fun onLayout(
-                    oldAttributes: PrintAttributes?,
-                    newAttributes: PrintAttributes,
-                    cancellationSignal: CancellationSignal?,
-                    callback: LayoutResultCallback,
-                    extras: Bundle?
-                ) {
-                    currentAttributes = newAttributes
-                    if (cancellationSignal?.isCanceled == true) {
-                        callback.onLayoutCancelled()
-                        return
-                    }
-                    val info = PrintDocumentInfo.Builder("$jobName.pdf")
-                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO)
-                        .setPageCount(1)
-                        .build()
-                    callback.onLayoutFinished(info, true)
-                }
-
-                override fun onWrite(
-                    pages: Array<out PageRange>?,
-                    destination: ParcelFileDescriptor,
-                    cancellationSignal: CancellationSignal?,
-                    callback: WriteResultCallback
-                ) {
-                    if (cancellationSignal?.isCanceled == true) {
-                        callback.onWriteCancelled()
-                        return
-                    }
-
-                    val attrs = currentAttributes ?: PrintAttributes.Builder()
-                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                        .build()
-
-                    val pdfDocument = PrintedPdfDocument(this@MainActivity, attrs)
-                    val page = pdfDocument.startPage(0)
-                    val pageCanvas = page.canvas
-
-                    val destRect = Rect(0, 0, pageCanvas.width, pageCanvas.height)
-                    pageCanvas.drawBitmap(highResBitmap, null, destRect, null)
-                    pdfDocument.finishPage(page)
-
-                    try {
-                        FileOutputStream(destination.fileDescriptor).use { outStream ->
-                            pdfDocument.writeTo(outStream)
-                            outStream.flush()
-                        }
-                        callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-                    } catch (e: Exception) {
-                        callback.onWriteFailed(e.message)
-                    } finally {
-                        pdfDocument.close()
-                    }
-                }
-            }
-
-            val printAttributes = PrintAttributes.Builder()
-                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
-                .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                .build()
-
-            printManager.print(jobName, printAdapter, printAttributes)
-        } catch (e: Exception) {
-            showErrorDialog("Error saat mencetak: ${e.message}")
-        }
-    }
-
     private fun showErrorDialog(msg: String) {
         AlertDialog.Builder(this)
             .setTitle("Info Error")
@@ -712,20 +1043,9 @@ class MainActivity : Activity() {
         private var isInitialized = false
         private val cropRect = RectF()
 
-        private val dimPaint = Paint().apply {
-            color = Color.parseColor("#99000000")
-            style = Paint.Style.FILL
-        }
-        private val framePaint = Paint().apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-        }
-        private val gridPaint = Paint().apply {
-            color = Color.parseColor("#88FFFFFF")
-            style = Paint.Style.STROKE
-            strokeWidth = 1.5f
-        }
+        private val dimPaint = Paint().apply { color = Color.parseColor("#99000000"); style = Paint.Style.FILL }
+        private val framePaint = Paint().apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 4f }
+        private val gridPaint = Paint().apply { color = Color.parseColor("#88FFFFFF"); style = Paint.Style.STROKE; strokeWidth = 1.5f }
 
         private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -733,7 +1053,6 @@ class MainActivity : Activity() {
                 val newScale = (currentScale * factor).coerceIn(0.2f, 8.0f)
                 val realFactor = newScale / currentScale
                 currentScale = newScale
-
                 transX = detector.focusX - (detector.focusX - transX) * realFactor
                 transY = detector.focusY - (detector.focusY - transY) * realFactor
                 invalidate()
@@ -793,10 +1112,7 @@ class MainActivity : Activity() {
         override fun onTouchEvent(event: MotionEvent): Boolean {
             scaleDetector.onTouchEvent(event)
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    lastX = event.x
-                    lastY = event.y
-                }
+                MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y }
                 MotionEvent.ACTION_MOVE -> {
                     if (!scaleDetector.isInProgress && event.pointerCount == 1) {
                         transX += event.x - lastX
