@@ -5,7 +5,6 @@ import android.animation.AnimatorListenerAdapter
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
-import android.content.Intent
 import android.graphics.*
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -18,31 +17,25 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
-import android.provider.MediaStore
 import android.text.Editable
-import android.text.Layout
-import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextWatcher
-import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.*
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -79,7 +72,6 @@ class MainActivity : AppCompatActivity() {
 
     private val photoItems = mutableListOf<PhotoItemView>()
     private var selectedItem: PhotoItemView? = null
-    private var pendingCropBitmap: Bitmap? = null
 
     // --- TAB 2: UNDANGAN F4 LANDSCAPE 2-IN-1 ---
     private lateinit var ivPreviewUndangan: ZoomableImageView
@@ -162,8 +154,7 @@ class MainActivity : AppCompatActivity() {
             for (u in uris) {
                 loadBitmapFromUri(u)?.let { scannedPages.add(it) }
             }
-            if (currentScanPageIndex < 0 && scannedPages.isNotEmpty()) currentScanPageIndex = 0
-            else currentScanPageIndex = scannedPages.size - 1
+            currentScanPageIndex = if (currentScanPageIndex < 0 && scannedPages.isNotEmpty()) 0 else scannedPages.size - 1
             updateScanPreview()
         }
     }
@@ -365,7 +356,15 @@ class MainActivity : AppCompatActivity() {
 
         btnDuplicate.setOnClickListener {
             selectedItem?.let { item ->
-                addPhotoToCanvas(item.originalBitmap, item.widthMm, item.heightMm, item.bgColor, item.brightness, item.contrast, item.saturation)
+                addPhotoToCanvas(
+                    item.originalBitmap,
+                    item.widthMm,
+                    item.heightMm,
+                    item.bgColor,
+                    item.brightness,
+                    item.contrast,
+                    item.saturation
+                )
             }
         }
 
@@ -466,7 +465,7 @@ class MainActivity : AppCompatActivity() {
     private fun updatePhotoItemDimensions(item: PhotoItemView, wMm: Float, hMm: Float) {
         item.widthMm = wMm
         item.heightMm = hMm
-        val pxPerMm = a4Paper.width / 210f
+        val pxPerMm: Float = a4Paper.width.toFloat() / 210f
         val lp = FrameLayout.LayoutParams(
             max(20, (wMm * pxPerMm).toInt()),
             max(20, (hMm * pxPerMm).toInt())
@@ -514,17 +513,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun arrangeAutoGrid() {
         if (photoItems.isEmpty()) return
-        val pxPerMm = a4Paper.width / 210f
-        val marginPx = 8f * pxPerMm
-        val gapPx = 3f * pxPerMm
-        var curX = marginPx
-        var curY = marginPx
+        val pxPerMm: Float = a4Paper.width.toFloat() / 210f
+        val marginPx: Float = 8f * pxPerMm
+        val gapPx: Float = 3f * pxPerMm
+        var curX: Float = marginPx
+        var curY: Float = marginPx
         var maxRowH = 0f
 
         for (item in photoItems) {
-            val wPx = item.widthMm * pxPerMm
-            val hPx = item.heightMm * pxPerMm
-            if (curX + wPx > a4Paper.width - marginPx) {
+            val wPx: Float = item.widthMm * pxPerMm
+            val hPx: Float = item.heightMm * pxPerMm
+            if (curX + wPx > a4Paper.width.toFloat() - marginPx) {
                 curX = marginPx
                 curY += maxRowH + gapPx
                 maxRowH = 0f
@@ -544,8 +543,8 @@ class MainActivity : AppCompatActivity() {
         val dpi = if (spinnerDpi.selectedItemPosition == 1) 600 else 300
         val pageW = (8.2677f * dpi).toInt()
         val pageH = (11.6929f * dpi).toInt()
-        val pxPerMm = pageW / 210f
-        val scaleCanvasToPdf = pageW.toFloat() / a4Paper.width.toFloat()
+        val pxPerMm: Float = pageW.toFloat() / 210f
+        val scaleCanvasToPdf: Float = pageW.toFloat() / a4Paper.width.toFloat()
 
         val pdfDoc = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
@@ -561,12 +560,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         for (item in photoItems) {
-            val left = item.x * scaleCanvasToPdf
-            val top = item.y * scaleCanvasToPdf
-            val right = left + (item.widthMm * pxPerMm)
-            val bottom = top + (item.heightMm * pxPerMm)
+            val left: Float = item.x * scaleCanvasToPdf
+            val top: Float = item.y * scaleCanvasToPdf
+            val right: Float = left + (item.widthMm * pxPerMm)
+            val bottom: Float = top + (item.heightMm * pxPerMm)
             val destRect = RectF(left, top, right, bottom)
-            item.getCurrentBitmap()?.let { bmp ->
+            val bmp: Bitmap? = item.getCurrentBitmap()
+            if (bmp != null) {
                 canvas.drawBitmap(bmp, null, destRect, paint)
                 if (cbCutGuide.isChecked) {
                     canvas.drawRect(destRect, borderPaint)
@@ -640,7 +640,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderUndanganF4Bitmap(dpi: Int): Bitmap {
-        // F4 Landscape: 330mm x 215mm
         val widthPx = ((330f / 25.4f) * dpi).toInt()
         val heightPx = ((215f / 25.4f) * dpi).toInt()
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
@@ -655,7 +654,6 @@ class MainActivity : AppCompatActivity() {
             drawSingleInvitation(canvas, offsetX + margin, margin, halfW - 2 * margin, heightPx - 2 * margin)
         }
 
-        // Garis potong tengah vertikal
         val cutPaint = Paint().apply {
             color = Color.LTGRAY
             style = Paint.Style.STROKE
@@ -701,7 +699,6 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
         }
 
-        // Header Kop
         if (tplIndex == 0) {
             boldPaint.textSize = h * 0.024f
             canvas.drawText(etUndKeluargaAtas.text.toString(), padX, curY + boldPaint.textSize, boldPaint)
@@ -718,7 +715,6 @@ class MainActivity : AppCompatActivity() {
             curY += h * 0.065f
         }
 
-        // Judul Acara
         boldPaint.textSize = h * 0.034f
         boldPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(etUndJudulAcara.text.toString().uppercase(), left + w / 2f, curY + boldPaint.textSize, boldPaint)
@@ -731,17 +727,14 @@ class MainActivity : AppCompatActivity() {
         }
         boldPaint.textAlign = Paint.Align.LEFT
 
-        // Kalimat Pembuka
         regularPaint.textSize = h * 0.021f
-        curY = drawMultilineCentered(canvas, etUndPembuka.text.toString(), regularPaint, left + w / 2f, curY, contentW) + h * 0.025f
+        curY = drawMultilineCentered(canvas, etUndPembuka.text.toString(), regularPaint, left + w / 2f, curY) + h * 0.025f
 
-        // Nama Utama
         boldPaint.textSize = h * 0.032f
         boldPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(etUndNamaUtama.text.toString(), left + w / 2f, curY + boldPaint.textSize, boldPaint)
         curY += h * 0.055f
 
-        // Split Agenda 2 & 3
         if (catIndex >= 1) {
             regularPaint.textSize = h * 0.020f
             regularPaint.textAlign = Paint.Align.CENTER
@@ -760,7 +753,6 @@ class MainActivity : AppCompatActivity() {
         boldPaint.textAlign = Paint.Align.LEFT
         regularPaint.textAlign = Paint.Align.LEFT
 
-        // Detail Waktu & Tempat
         regularPaint.textSize = h * 0.021f
         canvas.drawText("Yang Insya Allah akan dilaksanakan pada :", padX, curY + regularPaint.textSize, regularPaint)
         curY += h * 0.04f
@@ -792,7 +784,6 @@ class MainActivity : AppCompatActivity() {
         canvas.drawText("Merupakan suatu kehormatan bagi kami apabila Bapak/Saudara berkenan hadir.", padX, curY + regularPaint.textSize, regularPaint)
         curY += h * 0.045f
 
-        // Hormat Kami Bawah
         regularPaint.textAlign = Paint.Align.CENTER
         boldPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("Hormat Kami,", left + w / 2f, curY + regularPaint.textSize, regularPaint)
@@ -801,12 +792,17 @@ class MainActivity : AppCompatActivity() {
         canvas.drawText(etUndKeluargaBawah.text.toString(), left + w / 2f, curY + boldPaint.textSize, boldPaint)
     }
 
-    private fun drawMultilineCentered(canvas: Canvas, text: String, paint: TextPaint, centerX: Float, startY: Float, maxW: Float): Float {
+    private fun drawMultilineCentered(
+        canvas: Canvas,
+        text: String,
+        paint: TextPaint,
+        centerX: Float,
+        startY: Float
+    ): Float {
         var y = startY
-        val lines = text.split("
-")
+        val textLines = text.split("\n")
         paint.textAlign = Paint.Align.CENTER
-        for (line in lines) {
+        for (line in textLines) {
             canvas.drawText(line, centerX, y + paint.textSize, paint)
             y += paint.textSize * 1.3f
         }
@@ -1023,7 +1019,6 @@ class MainActivity : AppCompatActivity() {
         val canvas = Canvas(out)
         val cm = ColorMatrix()
         if (mode == 1) {
-            // Dokumen Tajam (Kontras tinggi)
             val c = 1.45f
             val t = (-0.5f * c + 0.5f) * 255f
             cm.set(floatArrayOf(
@@ -1033,7 +1028,6 @@ class MainActivity : AppCompatActivity() {
                 0f, 0f, 0f, 1f, 0f
             ))
         } else {
-            // Hitam Putih
             cm.setSaturation(0f)
             val c = 1.6f
             val t = (-0.5f * c + 0.5f) * 255f
@@ -1220,7 +1214,7 @@ class InteractiveCropView(
     }
     private var lastX = 0f
     private var lastY = 0f
-    private var activeCorner = -1 // 0: move, 1: TL, 2: TR, 3: BL, 4: BR
+    private var activeCorner = -1
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -1266,8 +1260,8 @@ class InteractiveCropView(
                 lastX = x
                 lastY = y
                 activeCorner = when {
-                    Math.hypot((x - cropRect.right).toDouble(), (y - cropRect.bottom).toDouble()) < tol -> 4
-                    Math.hypot((x - cropRect.left).toDouble(), (y - cropRect.top).toDouble()) < tol -> 1
+                    hypot((x - cropRect.right).toDouble(), (y - cropRect.bottom).toDouble()) < tol -> 4
+                    hypot((x - cropRect.left).toDouble(), (y - cropRect.top).toDouble()) < tol -> 1
                     cropRect.contains(x, y) -> 0
                     else -> -1
                 }
