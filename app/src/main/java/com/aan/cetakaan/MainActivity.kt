@@ -106,6 +106,33 @@ class MainActivity : Activity() {
         try {
             setContentView(R.layout.activity_main)
 
+            // --- ANIMASI INTRO OPENING LOGO (1 DETIK: FADE IN & FADE OUT) ---
+            val splashOverlay = findViewById<FrameLayout>(R.id.splashOverlay)
+            val ivSplashLogo = findViewById<ImageView>(R.id.ivSplashLogo)
+            val tvSplashTitle = findViewById<TextView>(R.id.tvSplashTitle)
+
+            ivSplashLogo.animate()
+                .alpha(1f)
+                .setDuration(350L)
+                .withEndAction {
+                    ivSplashLogo.postDelayed({
+                        splashOverlay.animate()
+                            .alpha(0f)
+                            .setDuration(350L)
+                            .withEndAction {
+                                splashOverlay.visibility = View.GONE
+                            }
+                            .start()
+                    }, 300L)
+                }
+                .start()
+
+            tvSplashTitle.animate()
+                .alpha(1f)
+                .setDuration(350L)
+                .start()
+
+            // --- INISIALISASI TAB & TOMBOL ELEGAN ---
             layoutTabPhoto = findViewById(R.id.layoutTabPhoto)
             layoutTabUndangan = findViewById(R.id.layoutTabUndangan)
             btnTabPhoto = findViewById(R.id.btnTabPhoto)
@@ -114,15 +141,19 @@ class MainActivity : Activity() {
             btnTabPhoto.setOnClickListener {
                 layoutTabPhoto.visibility = View.VISIBLE
                 layoutTabUndangan.visibility = View.GONE
-                btnTabPhoto.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0B5ED7"))
-                btnTabUndangan.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#6C757D"))
+                btnTabPhoto.setBackgroundResource(R.drawable.bg_btn_gold)
+                btnTabPhoto.setTextColor(Color.parseColor("#111111"))
+                btnTabUndangan.setBackgroundResource(R.drawable.bg_btn_outline_dark)
+                btnTabUndangan.setTextColor(Color.parseColor("#E9ECEF"))
             }
 
             btnTabUndangan.setOnClickListener {
                 layoutTabPhoto.visibility = View.GONE
                 layoutTabUndangan.visibility = View.VISIBLE
-                btnTabUndangan.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0B5ED7"))
-                btnTabPhoto.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#6C757D"))
+                btnTabUndangan.setBackgroundResource(R.drawable.bg_btn_gold)
+                btnTabUndangan.setTextColor(Color.parseColor("#111111"))
+                btnTabPhoto.setBackgroundResource(R.drawable.bg_btn_outline_dark)
+                btnTabPhoto.setTextColor(Color.parseColor("#E9ECEF"))
                 updateUndanganPreview()
             }
 
@@ -578,7 +609,6 @@ class MainActivity : Activity() {
         // --- 1. KOP ATAS SESUAI TEMPLATE ---
         when (activeTemplateIndex) {
             0 -> {
-                // Template 1: Dinaikkan agar tidak menabrak kubah masjid & garis bingkai bawah
                 pBoldCenter.textSize = widthPx * 0.032f
                 canvas.drawText(etUndKeluargaAtas.text.toString(), widthPx * 0.275f, heightPx * 0.088f, pBoldCenter)
 
@@ -596,7 +626,6 @@ class MainActivity : Activity() {
                 }
             }
             1 -> {
-                // Template 2: Kop kanan sudah tercetak di gambar bingkai
                 if (cbNoSumbangan.isChecked) {
                     val pSansBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.BLACK
@@ -608,7 +637,6 @@ class MainActivity : Activity() {
                 }
             }
             2 -> {
-                // Template 3: Dinaikkan ke ruang kosong persis di bawah pita "undangan"
                 pBoldItalicCenter.textSize = widthPx * 0.038f
                 canvas.drawText(etUndJudulAcara.text.toString(), widthPx * 0.50f, heightPx * 0.118f, pBoldItalicCenter)
 
@@ -624,11 +652,10 @@ class MainActivity : Activity() {
             }
         }
 
-        // --- 2. BADAN UNDANGAN (FONT LEBIH BESAR & NAMA UTAMA BOOK ANTIQUA BOLD ITALIC) ---
+        // --- 2. BADAN UNDANGAN ---
         val isSplit2 = boxSplitAgenda2.visibility == View.VISIBLE
         val isSplit3 = boxSplitAgenda3.visibility == View.VISIBLE
 
-        // Template 3 memiliki kaligrafi Arab lebih tinggi di bagian isi dalam sehingga salam diturunkan
         val salamY = when (activeTemplateIndex) {
             2 -> heightPx * 0.435f
             1 -> heightPx * 0.395f
@@ -646,7 +673,6 @@ class MainActivity : Activity() {
             curY += lineSpacing
         }
 
-        // Nama Utama (Gaya Book Antiqua Tebal & Miring)
         val pNamaBookAntiqua = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             typeface = serifBoldItalic
@@ -661,7 +687,6 @@ class MainActivity : Activity() {
         curY += (heightPx * 0.032f)
         canvas.drawText(etUndNamaUtama.text.toString(), widthPx * 0.50f, curY, pNamaBookAntiqua)
 
-        // Jika Mode Split Agenda Ke-2 Aktif
         if (isSplit2) {
             curY += (heightPx * 0.028f)
             pItalicCenter.textSize = widthPx * 0.024f
@@ -681,14 +706,13 @@ class MainActivity : Activity() {
             }
         }
 
-        // Jika Mode Split Agenda Ke-3 Aktif
         if (isSplit3) {
             curY += (heightPx * 0.028f)
             pBoldItalicCenter.textSize = widthPx * 0.027f
             canvas.drawText(etUndAgenda3.text.toString(), widthPx * 0.50f, curY, pBoldItalicCenter)
         }
 
-        // --- 3. RINCIAN WAKTU & TEMPAT (FONT LEBIH BESAR & RAPAT KE BAWAH) ---
+        // --- 3. RINCIAN WAKTU & TEMPAT ---
         val jadwalStartY = if (activeTemplateIndex == 0 && !isSplit2) {
             heightPx * 0.588f
         } else {
@@ -700,7 +724,6 @@ class MainActivity : Activity() {
 
         val rowStep = if (activeTemplateIndex == 0 && !isSplit2) heightPx * 0.0225f else heightPx * 0.0265f
         if (activeTemplateIndex == 0) {
-            // Template 1: Mengikuti label "Hari : Tanggal : Jam : Tempat :" bawaan bingkai
             pBoldItalicLeft.textSize = widthPx * 0.027f
             val valX = widthPx * 0.345f
             canvas.drawText(etUndHari.text.toString(), valX, jadwalStartY, pBoldItalicLeft)
@@ -709,7 +732,6 @@ class MainActivity : Activity() {
             canvas.drawText(etUndTempat1.text.toString(), valX, jadwalStartY + rowStep * 3, pBoldItalicLeft)
             canvas.drawText(etUndTempat2.text.toString(), valX, jadwalStartY + rowStep * 4, pBoldItalicLeft)
         } else {
-            // Template 2 & 3: Label & isi digambar sejajar dengan font lebih besar
             val lblX = widthPx * 0.175f
             val colonX = widthPx * 0.315f
             val valX = widthPx * 0.340f
@@ -732,7 +754,7 @@ class MainActivity : Activity() {
             }
         }
 
-        // --- 4. KALIMAT PENUTUP & KELUARGA HORMAT KAMI (MENGISI RUANG KOSONG BAWAH) ---
+        // --- 4. KALIMAT PENUTUP & KELUARGA HORMAT KAMI ---
         val penutupStartY = (jadwalStartY + rowStep * 5.3f).coerceAtMost(heightPx * 0.785f)
         pItalicCenter.textSize = widthPx * 0.0235f
         val penutupLines = listOf(
@@ -752,7 +774,6 @@ class MainActivity : Activity() {
             closeY += (heightPx * 0.023f)
         }
 
-        // Blok Hormat Kami dinaikkan sedikit dari pinggir bawah agar seimbang dengan penutup
         val hormatY = (closeY + heightPx * 0.026f).coerceIn(heightPx * 0.855f, heightPx * 0.888f)
         pItalicCenter.textSize = widthPx * 0.024f
         canvas.drawText("Hormat Kami,", widthPx * 0.50f, hormatY, pItalicCenter)
