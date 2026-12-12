@@ -22,8 +22,8 @@
             <ImageView
                 android:layout_width="34dp"
                 android:layout_height="34dp"
-                android:src="@android:drawable/sym_def_app_icon"
-                android:contentDescription="Logo Aisy Printing" />
+                android:contentDescription="Logo Aisy Printing"
+                android:src="@android:drawable/sym_def_app_icon" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -126,8 +126,7 @@
             <!-- PANEL KONTROL PAS FOTO -->
             <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxHeight="250dp"
+                android:layout_height="215dp"
                 android:paddingTop="6dp">
 
                 <LinearLayout
@@ -575,9 +574,7 @@
                         android:backgroundTint="#D4AF37"
                         android:inputType="textMultiLine"
                         android:minLines="2"
-                        android:text="Dengan memohon Ridho dan Rahmat Allah SWT,
-kami mengharap kehadiran Bapak/Saudara untuk
-menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
+                        android:text="Dengan memohon Ridho dan Rahmat Allah SWT,&#10;kami mengharap kehadiran Bapak/Saudara untuk&#10;menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp" />
 
@@ -820,8 +817,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
             <!-- PANEL KONTROL SCAN & EDITOR PDF -->
             <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxHeight="250dp"
+                android:layout_height="205dp"
                 android:paddingTop="6dp">
 
                 <LinearLayout
@@ -836,7 +832,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:weightSum="4">
+                        android:weightSum="4.4">
 
                         <Button
                             android:id="@+id/btnStartMlKitScan"
