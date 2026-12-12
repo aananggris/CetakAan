@@ -39,7 +39,6 @@
                 android:textStyle="bold"
                 android:letterSpacing="0.05" />
 
-            <!-- TULISAN PERMANEN POJOK KANAN ATAS -->
             <TextView
                 android:id="@+id/tvBrandBadge"
                 android:layout_width="wrap_content"
@@ -53,7 +52,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- NAVIGASI TAB UTAMA -->
+        <!-- NAVIGASI 3 TAB UTAMA -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -63,25 +62,37 @@
             <Button
                 android:id="@+id/btnTabPhoto"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="3dp"
                 android:background="@drawable/bg_btn_gold"
-                android:text="PAS FOTO (A4)"
+                android:text="PAS FOTO"
                 android:textColor="#111111"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btnTabUndangan"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginStart="5dp"
+                android:layout_marginHorizontal="3dp"
                 android:background="@drawable/bg_btn_outline_dark"
-                android:text="UNDANGAN (F4)"
+                android:text="UNDANGAN"
                 android:textColor="#E9ECEF"
-                android:textSize="12sp"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTabScan"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/bg_btn_outline_dark"
+                android:text="SCAN DOK"
+                android:textColor="#E9ECEF"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -96,7 +107,6 @@
             android:orientation="vertical"
             android:visibility="visible">
 
-            <!-- KANVAS KERTAS A4 -->
             <FrameLayout
                 android:id="@+id/canvasContainer"
                 android:layout_width="match_parent"
@@ -115,11 +125,10 @@
                     android:elevation="4dp" />
             </FrameLayout>
 
-            <!-- PANEL KONTROL PAS FOTO -->
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:maxHeight="285dp"
+                android:maxHeight="295dp"
                 android:background="@drawable/bg_card_dark"
                 android:padding="10dp">
 
@@ -128,7 +137,6 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <!-- PILIH UKURAN & TAMBAH FOTO -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -186,7 +194,6 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- GANTI BACKGROUND OTOMATIS -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -230,7 +237,6 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- AKSI GRID, DUPLIKAT, HAPUS -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -274,20 +280,17 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- SLIDER PENYESUAIAN WARNA -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
-
                         <TextView
                             android:layout_width="68dp"
                             android:layout_height="wrap_content"
                             android:text="Terang:"
                             android:textColor="#ADB5BD"
                             android:textSize="11sp" />
-
                         <SeekBar
                             android:id="@+id/seekBrightness"
                             android:layout_width="0dp"
@@ -297,7 +300,6 @@
                             android:progress="100"
                             android:progressTint="#E5C158"
                             android:thumbTint="#E5C158" />
-
                         <TextView
                             android:id="@+id/tvBrightnessVal"
                             android:layout_width="32dp"
@@ -313,14 +315,12 @@
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
-
                         <TextView
                             android:layout_width="68dp"
                             android:layout_height="wrap_content"
                             android:text="Kontras:"
                             android:textColor="#ADB5BD"
                             android:textSize="11sp" />
-
                         <SeekBar
                             android:id="@+id/seekContrast"
                             android:layout_width="0dp"
@@ -338,14 +338,12 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:layout_marginBottom="6dp">
-
                         <TextView
                             android:layout_width="68dp"
                             android:layout_height="wrap_content"
                             android:text="Saturasi:"
                             android:textColor="#ADB5BD"
                             android:textSize="11sp" />
-
                         <SeekBar
                             android:id="@+id/seekSaturation"
                             android:layout_width="0dp"
@@ -357,12 +355,12 @@
                             android:thumbTint="#E5C158" />
                     </LinearLayout>
 
-                    <!-- DPI, GARIS POTONG & TOMBOL CETAK -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="6dp">
 
                         <Spinner
                             android:id="@+id/spinnerDpi"
@@ -383,17 +381,27 @@
                             android:textSize="11sp" />
 
                         <Button
-                            android:id="@+id/btnPrint"
+                            android:id="@+id/btnSavePhotoPng"
                             android:layout_width="0dp"
-                            android:layout_height="38dp"
+                            android:layout_height="36dp"
                             android:layout_weight="1"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_btn_gold"
-                            android:text="CETAK / PDF"
-                            android:textColor="#111111"
-                            android:textSize="12sp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="SIMPAN PNG"
+                            android:textColor="#38BDF8"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnPrint"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:background="@drawable/bg_btn_gold"
+                        android:text="CETAK / SIMPAN PDF PAS FOTO (A4)"
+                        android:textColor="#111111"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
             </ScrollView>
         </LinearLayout>
@@ -409,10 +417,9 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- PREVIEW UNDANGAN F4 -->
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="195dp"
+                android:layout_height="190dp"
                 android:background="@drawable/bg_card_dark"
                 android:padding="6dp"
                 android:layout_marginBottom="8dp">
@@ -424,7 +431,6 @@
                     android:scaleType="fitCenter" />
             </FrameLayout>
 
-            <!-- FORM EDIT UNDANGAN -->
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -444,7 +450,6 @@
                         android:textColor="#E5C158"
                         android:textSize="11sp"
                         android:textStyle="bold" />
-
                     <Spinner
                         android:id="@+id/spinnerTemplateBingkai"
                         android:layout_width="match_parent"
@@ -460,7 +465,6 @@
                         android:textColor="#E5C158"
                         android:textSize="11sp"
                         android:textStyle="bold" />
-
                     <Spinner
                         android:id="@+id/spinnerKategoriUndangan"
                         android:layout_width="match_parent"
@@ -562,7 +566,6 @@
                         android:textSize="12sp"
                         android:layout_marginBottom="6dp" />
 
-                    <!-- SPLIT AGENDA 2 -->
                     <LinearLayout
                         android:id="@+id/boxSplitAgenda2"
                         android:layout_width="match_parent"
@@ -604,7 +607,6 @@
                             android:layout_marginBottom="6dp" />
                     </LinearLayout>
 
-                    <!-- SPLIT AGENDA 3 -->
                     <LinearLayout
                         android:id="@+id/boxSplitAgenda3"
                         android:layout_width="match_parent"
@@ -628,7 +630,6 @@
                             android:layout_marginBottom="6dp" />
                     </LinearLayout>
 
-                    <!-- HARI, TANGGAL, JAM -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -718,7 +719,7 @@
                         android:textSize="12sp"
                         android:layout_marginBottom="8dp" />
 
-                    <!-- TOMBOL SIMPAN & BUKA PROYEK -->
+                    <!-- TOMBOL SIMPAN & BUKA PROYEK + SIMPAN PNG -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -730,11 +731,11 @@
                             android:layout_width="0dp"
                             android:layout_height="36dp"
                             android:layout_weight="1"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginEnd="3dp"
                             android:background="@drawable/bg_btn_outline_dark"
                             android:text="SIMPAN PROYEK"
                             android:textColor="#4ADE80"
-                            android:textSize="11sp"
+                            android:textSize="10sp"
                             android:textStyle="bold" />
 
                         <Button
@@ -742,15 +743,26 @@
                             android:layout_width="0dp"
                             android:layout_height="36dp"
                             android:layout_weight="1"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginHorizontal="3dp"
                             android:background="@drawable/bg_btn_outline_dark"
                             android:text="BUKA PROYEK"
                             android:textColor="#FBBF24"
-                            android:textSize="11sp"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnSaveUndanganPng"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="SIMPAN PNG"
+                            android:textColor="#38BDF8"
+                            android:textSize="10sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- TOMBOL GANTI BINGKAI & CETAK UNDANGAN -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -775,9 +787,319 @@
                             android:layout_weight="1.3"
                             android:layout_marginStart="4dp"
                             android:background="@drawable/bg_btn_gold"
-                            android:text="CETAK F4 (2-IN-1)"
+                            android:text="CETAK / PDF F4"
                             android:textColor="#111111"
                             android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- =============================================================== -->
+        <!-- TAB 3: SCAN DOKUMEN PRO (KAMERA ML KIT, A4/F4, SPLIT, ROTATE)   -->
+        <!-- =============================================================== -->
+        <LinearLayout
+            android:id="@+id/layoutTabScan"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <!-- PREVIEW HALAMAN SCAN -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card_dark"
+                android:padding="8dp"
+                android:layout_marginBottom="8dp">
+
+                <com.aan.cetakaan.ZoomableImageView
+                    android:id="@+id/ivScanPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/tvScanEmptyHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:text="Belum ada dokumen yang discan.\nKetuk 'SCAN KAMERA' atau 'BUKA PDF / FOTO'"
+                    android:textColor="#9CA3AF"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvScanPageIndicator"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|end"
+                    android:background="#CC111111"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="Halaman 0 / 0"
+                    android:textColor="#E5C158"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <!-- PANEL KONTROL SCAN DOKUMEN -->
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxHeight="310dp"
+                android:background="@drawable/bg_card_dark"
+                android:padding="10dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- TOMBOL SCAN KAMERA & IMPORT PDF/FOTO -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="6dp">
+
+                        <Button
+                            android:id="@+id/btnStartScanCamera"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1.2"
+                            android:layout_marginEnd="4dp"
+                            android:background="@drawable/bg_btn_gold"
+                            android:text="SCAN KAMERA (MULTI)"
+                            android:textColor="#111111"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnImportScanFile"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="BUKA PDF / FOTO"
+                            android:textColor="#E9ECEF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- PILIH UKURAN KERTAS OUTPUT: A4 (21x29.7) & F4 (21x33) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="6dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Ukuran Kertas:"
+                            android:textColor="#ADB5BD"
+                            android:textSize="11sp" />
+
+                        <RadioGroup
+                            android:id="@+id/rgScanPaperSize"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:orientation="horizontal">
+
+                            <RadioButton
+                                android:id="@+id/rbScanA4"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:buttonTint="#E5C158"
+                                android:checked="true"
+                                android:text="A4 (21x29,7cm)"
+                                android:textColor="#E9ECEF"
+                                android:textSize="11sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbScanF4"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:layout_marginStart="8dp"
+                                android:buttonTint="#E5C158"
+                                android:text="F4 (21x33cm)"
+                                android:textColor="#E9ECEF"
+                                android:textSize="11sp" />
+                        </RadioGroup>
+                    </LinearLayout>
+
+                    <!-- NAVIGASI HALAMAN & REORDER PAGES (ATUR URUTAN) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="6dp">
+
+                        <Button
+                            android:id="@+id/btnScanPrevPage"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="◀ PREV"
+                            android:textColor="#E9ECEF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanNextPage"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="NEXT ▶"
+                            android:textColor="#E9ECEF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanMoveUp"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="GESER ◀"
+                            android:textColor="#E5C158"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanMoveDown"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="GESER ▶"
+                            android:textColor="#E5C158"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- CROP A4/F4, ROTATE PDF, CLEAN FILTER & HAPUS HALAMAN -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="6dp">
+
+                        <Button
+                            android:id="@+id/btnScanCrop"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="CROP A4/F4"
+                            android:textColor="#E9ECEF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanRotate"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="ROTATE 90°"
+                            android:textColor="#E9ECEF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanClean"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="BERSIHKAN"
+                            android:textColor="#4ADE80"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanDeletePage"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="0.8"
+                            android:layout_marginStart="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="HAPUS"
+                            android:textColor="#FF6B6B"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- SPLIT PDF, SAVE PDF, SAVE PNG & PRINT -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnScanSplitPdf"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="SPLIT PDF"
+                            android:textColor="#FBBF24"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanSavePng"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="SAVE PNG"
+                            android:textColor="#38BDF8"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanSavePdf"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_btn_outline_dark"
+                            android:text="SAVE PDF"
+                            android:textColor="#4ADE80"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnScanPrint"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="3dp"
+                            android:background="@drawable/bg_btn_gold"
+                            android:text="PRINT"
+                            android:textColor="#111111"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
