@@ -91,7 +91,6 @@ class MainActivity : Activity() {
     // 0 = bg_undangan_1 (Tahlil/Tasyakuran/Maulid)
     // 1 = bg_undangan_2 (Walimatul Ursy / Split Khitan)
     // 2 = bg_undangan_3 (Selapan / Tedhak Siten / Aqiqah / Split)
-    // 3 = Custom dari Galeri
     private var activeTemplateIndex = 0
     private var customUndanganFrame: Bitmap? = null
 
@@ -315,6 +314,8 @@ class MainActivity : Activity() {
         spinnerTemplateBingkai.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 activeTemplateIndex = pos
+                customUndanganFrame = null
+                (ivPreviewUndangan as? ZoomableImageView)?.resetZoom()
                 setupKategoriByTemplate(pos)
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -396,21 +397,19 @@ class MainActivity : Activity() {
         }
         spinnerKategoriUndangan.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listKategori)
         if (tplIndex == 0) {
-            spinnerKategoriUndangan.setSelection(2) // Default Tahlil 1000 Hari
+            spinnerKategoriUndangan.setSelection(2)
         } else {
             spinnerKategoriUndangan.setSelection(0)
         }
     }
 
     private fun applyKategoriPreset(tplIndex: Int, katIndex: Int) {
-        // Atur visibilitas kotak input sesuai template & mode split
         boxKeluargaAtas.visibility = if (tplIndex == 0) View.VISIBLE else View.GONE
         boxJudulAcara.visibility = if (tplIndex == 1) View.GONE else View.VISIBLE
         boxSplitAgenda2.visibility = View.GONE
         boxSplitAgenda3.visibility = View.GONE
 
         when (tplIndex) {
-            // --- TEMPLATE 1: TAHLIL / MAULID / TASYAKURAN ---
             0 -> {
                 lblNama1.text = "Nama Almarhum / Keterangan Utama:"
                 cbNoSumbangan.isChecked = true
@@ -453,7 +452,6 @@ class MainActivity : Activity() {
                 }
             }
 
-            // --- TEMPLATE 2: WALIMATUL URSY & SPLIT KHITAN ---
             1 -> {
                 lblNama1.text = "Nama Kedua Mempelai:"
                 etUndNamaUtama.setText("Ahmad & Siti")
@@ -461,7 +459,6 @@ class MainActivity : Activity() {
                 if (katIndex == 0) {
                     etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Walimatul Ursy putra-putri kami :")
                 } else {
-                    // Split 2 Agenda: Walimatul Ursy & Walimatul Khitan
                     boxSplitAgenda2.visibility = View.VISIBLE
                     etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Walimatul Ursy putra-putri kami :")
                     lblSubAgenda2.text = "Keterangan Agenda Ke-2 (Walimatul Khitan):"
@@ -471,7 +468,6 @@ class MainActivity : Activity() {
                 }
             }
 
-            // --- TEMPLATE 3: AQIQAH / SELAPAN / TEDHAK SITEN & SPLIT ---
             2 -> {
                 lblNama1.text = "Nama Putra / Putri (Agenda 1):"
                 etUndNamaUtama.setText("Ananda Muhammad Al-Fatih")
@@ -490,7 +486,6 @@ class MainActivity : Activity() {
                         etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tasyakuran Tedhak Siten putra-putri kami :")
                     }
                     3 -> {
-                        // Split 2 Agenda: Aqiqah & Selapan
                         boxSplitAgenda2.visibility = View.VISIBLE
                         etUndJudulAcara.setText("Aqiqah & Selapan")
                         etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Aqiqah putra-putri kami :")
@@ -500,7 +495,6 @@ class MainActivity : Activity() {
                         etUndNama2.setText("Ananda Muhammad Al-Fatih")
                     }
                     4 -> {
-                        // Split 2 Agenda: Aqiqah & Tedhak Siten
                         boxSplitAgenda2.visibility = View.VISIBLE
                         etUndJudulAcara.setText("Aqiqah & Tedhak Siten")
                         etUndPembuka.setText("Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Aqiqah putra kami :")
@@ -510,7 +504,6 @@ class MainActivity : Activity() {
                         etUndNama2.setText("Ananda Aisyah Azzahra")
                     }
                     5 -> {
-                        // Split 3 Agenda: Aqiqah, Selapan & Tedhak Siten
                         boxSplitAgenda2.visibility = View.VISIBLE
                         boxSplitAgenda3.visibility = View.VISIBLE
                         etUndJudulAcara.setText("Aqiqah, Selapan & Tedhak Siten")
@@ -532,13 +525,14 @@ class MainActivity : Activity() {
         ivPreviewUndangan.setImageBitmap(previewBmp)
     }
 
-    // Merender 1 Lembar Undangan Sesuai Koordinat Masing-Masing Template
+    // =========================================================================
+    // RENDER 1 LEMBAR UNDANGAN (KOORDINAT & FONT DISESUAIKAN TIAP TEMPLATE)
+    // =========================================================================
     private fun renderSingleUndangan(widthPx: Int, heightPx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
-        // Muat gambar bingkai dengan opsi hemat memori
         val resId = when (activeTemplateIndex) {
             0 -> R.drawable.bg_undangan_1
             1 -> R.drawable.bg_undangan_2
@@ -555,49 +549,42 @@ class MainActivity : Activity() {
             canvas.drawBitmap(frameBmp, null, Rect(0, 0, widthPx, heightPx), Paint(Paint.FILTER_BITMAP_FLAG))
         }
 
+        // Gaya Huruf Klasik Serif (Setara Book Antiqua)
+        val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        val serifItalic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+        val serifBoldItalic = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+
         val pBoldCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            typeface = serifBold
             textAlign = Paint.Align.CENTER
         }
         val pItalicCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+            typeface = serifItalic
             textAlign = Paint.Align.CENTER
         }
         val pBoldItalicCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+            typeface = serifBoldItalic
             textAlign = Paint.Align.CENTER
         }
         val pBoldItalicLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+            typeface = serifBoldItalic
             textAlign = Paint.Align.LEFT
         }
 
         // --- 1. KOP ATAS SESUAI TEMPLATE ---
         when (activeTemplateIndex) {
             0 -> {
-                // Template 1: Keluarga di kiri atas, Judul Acara di bawah "Undangan"
-                pBoldCenter.textSize = widthPx * 0.033f
-                canvas.drawText(etUndKeluargaAtas.text.toString(), widthPx * 0.28f, heightPx * 0.105f, pBoldCenter)
+                // Template 1: Dinaikkan agar tidak menabrak kubah masjid & garis bingkai bawah
+                pBoldCenter.textSize = widthPx * 0.032f
+                canvas.drawText(etUndKeluargaAtas.text.toString(), widthPx * 0.275f, heightPx * 0.088f, pBoldCenter)
 
-                pBoldItalicCenter.textSize = widthPx * 0.046f
-                canvas.drawText(etUndJudulAcara.text.toString(), widthPx * 0.27f, heightPx * 0.292f, pBoldItalicCenter)
+                pBoldItalicCenter.textSize = widthPx * 0.043f
+                canvas.drawText(etUndJudulAcara.text.toString(), widthPx * 0.27f, heightPx * 0.276f, pBoldItalicCenter)
 
-                if (cbNoSumbangan.isChecked) {
-                    val pSansBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.BLACK
-                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                        textAlign = Paint.Align.CENTER
-                        textSize = widthPx * 0.028f
-                    }
-                    canvas.drawText("TIDAK MENERIMA SUMBANGAN", widthPx * 0.72f, heightPx * 0.273f, pSansBold)
-                }
-            }
-            1 -> {
-                // Template 2: Logo Walimatul Ursy sudah tercetak di kop kanan
                 if (cbNoSumbangan.isChecked) {
                     val pSansBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.BLACK
@@ -605,14 +592,11 @@ class MainActivity : Activity() {
                         textAlign = Paint.Align.CENTER
                         textSize = widthPx * 0.026f
                     }
-                    canvas.drawText("TIDAK MENERIMA SUMBANGAN", widthPx * 0.36f, heightPx * 0.275f, pSansBold)
+                    canvas.drawText("TIDAK MENERIMA SUMBANGAN", widthPx * 0.72f, heightPx * 0.268f, pSansBold)
                 }
             }
-            2 -> {
-                // Template 3: Judul acara di antara "undangan" dan "Kepada Yth"
-                pBoldItalicCenter.textSize = widthPx * 0.044f
-                canvas.drawText(etUndJudulAcara.text.toString(), widthPx * 0.50f, heightPx * 0.140f, pBoldItalicCenter)
-
+            1 -> {
+                // Template 2: Kop kanan sudah tercetak di gambar bingkai
                 if (cbNoSumbangan.isChecked) {
                     val pSansBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.BLACK
@@ -620,80 +604,104 @@ class MainActivity : Activity() {
                         textAlign = Paint.Align.CENTER
                         textSize = widthPx * 0.025f
                     }
+                    canvas.drawText("TIDAK MENERIMA SUMBANGAN", widthPx * 0.36f, heightPx * 0.272f, pSansBold)
+                }
+            }
+            2 -> {
+                // Template 3: Dinaikkan ke ruang kosong persis di bawah pita "undangan"
+                pBoldItalicCenter.textSize = widthPx * 0.038f
+                canvas.drawText(etUndJudulAcara.text.toString(), widthPx * 0.50f, heightPx * 0.118f, pBoldItalicCenter)
+
+                if (cbNoSumbangan.isChecked) {
+                    val pSansBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.BLACK
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                        textSize = widthPx * 0.024f
+                    }
                     canvas.drawText("TIDAK MENERIMA SUMBANGAN", widthPx * 0.50f, heightPx * 0.292f, pSansBold)
                 }
             }
         }
 
-        // --- 2. BADAN UNDANGAN (SALAM, PEMBUKA, NAMA UTAMA & MODE SPLIT) ---
+        // --- 2. BADAN UNDANGAN (FONT LEBIH BESAR & NAMA UTAMA BOOK ANTIQUA BOLD ITALIC) ---
         val isSplit2 = boxSplitAgenda2.visibility == View.VISIBLE
         val isSplit3 = boxSplitAgenda3.visibility == View.VISIBLE
 
-        // Pada Template 3 kaligrafi Arab sudah ada di bingkai atas bagian bawah, jadi salam latin digeser sedikit ke bawah
-        val salamY = if (activeTemplateIndex == 2) heightPx * 0.415f else heightPx * 0.382f
-        pBoldItalicCenter.textSize = widthPx * 0.025f
+        // Template 3 memiliki kaligrafi Arab lebih tinggi di bagian isi dalam sehingga salam diturunkan
+        val salamY = when (activeTemplateIndex) {
+            2 -> heightPx * 0.435f
+            1 -> heightPx * 0.395f
+            else -> heightPx * 0.386f
+        }
+        pBoldItalicCenter.textSize = widthPx * 0.028f
         canvas.drawText("Assalamu'alaikum Wr. Wb.", widthPx * 0.50f, salamY, pBoldItalicCenter)
 
-        pItalicCenter.textSize = widthPx * 0.023f
+        pItalicCenter.textSize = widthPx * 0.025f
         val pembukaLines = etUndPembuka.text.toString().split("\n")
-        var curY = salamY + (heightPx * 0.032f)
-        val lineSpacing = heightPx * 0.019f
+        var curY = salamY + (heightPx * 0.036f)
+        val lineSpacing = heightPx * 0.022f
         for (line in pembukaLines) {
             canvas.drawText(line.trim(), widthPx * 0.50f, curY, pItalicCenter)
             curY += lineSpacing
         }
 
-        // Nama Utama 1
-        val pNamaBesar = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // Nama Utama (Gaya Book Antiqua Tebal & Miring)
+        val pNamaBookAntiqua = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = serifBoldItalic
             textAlign = Paint.Align.CENTER
-            textSize = if (isSplit2) widthPx * 0.050f else widthPx * 0.064f
+            textScaleX = 1.04f
+            textSize = when {
+                isSplit3 -> widthPx * 0.048f
+                isSplit2 -> widthPx * 0.054f
+                else -> widthPx * 0.068f
+            }
         }
-        curY += (heightPx * 0.024f)
-        canvas.drawText(etUndNamaUtama.text.toString(), widthPx * 0.50f, curY, pNamaBesar)
+        curY += (heightPx * 0.032f)
+        canvas.drawText(etUndNamaUtama.text.toString(), widthPx * 0.50f, curY, pNamaBookAntiqua)
 
         // Jika Mode Split Agenda Ke-2 Aktif
         if (isSplit2) {
-            curY += (heightPx * 0.024f)
-            pItalicCenter.textSize = widthPx * 0.022f
+            curY += (heightPx * 0.028f)
+            pItalicCenter.textSize = widthPx * 0.024f
             canvas.drawText(etUndSubAgenda2.text.toString(), widthPx * 0.50f, curY, pItalicCenter)
 
             val nama2Str = etUndNama2.text.toString().trim()
             if (nama2Str.isNotEmpty()) {
-                curY += (heightPx * 0.032f)
-                val pNama2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                curY += (heightPx * 0.036f)
+                val pNama2BookAntiqua = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.BLACK
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    typeface = serifBoldItalic
                     textAlign = Paint.Align.CENTER
-                    textSize = widthPx * 0.044f
+                    textScaleX = 1.04f
+                    textSize = if (isSplit3) widthPx * 0.044f else widthPx * 0.050f
                 }
-                canvas.drawText(nama2Str, widthPx * 0.50f, curY, pNama2)
+                canvas.drawText(nama2Str, widthPx * 0.50f, curY, pNama2BookAntiqua)
             }
         }
 
-        // Jika Mode Split Agenda Ke-3 Aktif (Aqiqah + Selapan + Tedhak Siten)
+        // Jika Mode Split Agenda Ke-3 Aktif
         if (isSplit3) {
-            curY += (heightPx * 0.024f)
-            pBoldItalicCenter.textSize = widthPx * 0.025f
+            curY += (heightPx * 0.028f)
+            pBoldItalicCenter.textSize = widthPx * 0.027f
             canvas.drawText(etUndAgenda3.text.toString(), widthPx * 0.50f, curY, pBoldItalicCenter)
         }
 
-        // --- 3. RINCIAN WAKTU & TEMPAT ---
-        // Gunakan koordinat presisi dari bingkai Template 1 jika tidak split, atau posisi dinamis jika split / Template 2-3
+        // --- 3. RINCIAN WAKTU & TEMPAT (FONT LEBIH BESAR & RAPAT KE BAWAH) ---
         val jadwalStartY = if (activeTemplateIndex == 0 && !isSplit2) {
             heightPx * 0.588f
         } else {
-            (curY + heightPx * 0.044f).coerceAtLeast(heightPx * 0.595f)
+            (curY + heightPx * 0.052f).coerceAtLeast(heightPx * 0.625f)
         }
 
-        pItalicCenter.textSize = widthPx * 0.022f
-        canvas.drawText("Yang Insya Allah akan dilaksanakan pada :", widthPx * 0.50f, jadwalStartY - (heightPx * 0.024f), pItalicCenter)
+        pItalicCenter.textSize = widthPx * 0.024f
+        canvas.drawText("Yang Insya Allah akan dilaksanakan pada :", widthPx * 0.50f, jadwalStartY - (heightPx * 0.026f), pItalicCenter)
 
-        val rowStep = heightPx * 0.022f
+        val rowStep = if (activeTemplateIndex == 0 && !isSplit2) heightPx * 0.0225f else heightPx * 0.0265f
         if (activeTemplateIndex == 0) {
-            // Template 1 sudah punya label "Hari : Tanggal : Jam : Tempat :" di gambar bingkai
-            pBoldItalicLeft.textSize = widthPx * 0.025f
+            // Template 1: Mengikuti label "Hari : Tanggal : Jam : Tempat :" bawaan bingkai
+            pBoldItalicLeft.textSize = widthPx * 0.027f
             val valX = widthPx * 0.345f
             canvas.drawText(etUndHari.text.toString(), valX, jadwalStartY, pBoldItalicLeft)
             canvas.drawText(etUndTanggal.text.toString(), valX, jadwalStartY + rowStep, pBoldItalicLeft)
@@ -701,11 +709,11 @@ class MainActivity : Activity() {
             canvas.drawText(etUndTempat1.text.toString(), valX, jadwalStartY + rowStep * 3, pBoldItalicLeft)
             canvas.drawText(etUndTempat2.text.toString(), valX, jadwalStartY + rowStep * 4, pBoldItalicLeft)
         } else {
-            // Template 2 & 3 menggambar label "Hari : / Tanggal : / Jam : / Tempat :" sekaligus isinya agar sejajar rapi
-            val lblX = widthPx * 0.19f
-            val colonX = widthPx * 0.32f
-            val valX = widthPx * 0.345f
-            pBoldItalicLeft.textSize = widthPx * 0.024f
+            // Template 2 & 3: Label & isi digambar sejajar dengan font lebih besar
+            val lblX = widthPx * 0.175f
+            val colonX = widthPx * 0.315f
+            val valX = widthPx * 0.340f
+            pBoldItalicLeft.textSize = widthPx * 0.027f
 
             val rows = listOf(
                 Pair("Hari", etUndHari.text.toString()),
@@ -724,9 +732,9 @@ class MainActivity : Activity() {
             }
         }
 
-        // --- 4. KALIMAT PENUTUP & KELUARGA HORMAT KAMI ---
-        val penutupStartY = (jadwalStartY + rowStep * 5.4f).coerceAtMost(heightPx * 0.745f)
-        pItalicCenter.textSize = widthPx * 0.021f
+        // --- 4. KALIMAT PENUTUP & KELUARGA HORMAT KAMI (MENGISI RUANG KOSONG BAWAH) ---
+        val penutupStartY = (jadwalStartY + rowStep * 5.3f).coerceAtMost(heightPx * 0.785f)
+        pItalicCenter.textSize = widthPx * 0.0235f
         val penutupLines = listOf(
             "Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila",
             "Bapak / Saudara berkenan hadir untuk memenuhi undangan kami,",
@@ -735,30 +743,36 @@ class MainActivity : Activity() {
         )
         var closeY = penutupStartY
         for (i in penutupLines.indices) {
-            val paintToUse = if (i == 3) pBoldItalicCenter else pItalicCenter
+            val paintToUse = if (i == 3) {
+                pBoldItalicCenter.apply { textSize = widthPx * 0.027f }
+            } else {
+                pItalicCenter
+            }
             canvas.drawText(penutupLines[i], widthPx * 0.50f, closeY, paintToUse)
-            closeY += (heightPx * 0.020f)
+            closeY += (heightPx * 0.023f)
         }
 
-        pItalicCenter.textSize = widthPx * 0.022f
-        canvas.drawText("Hormat Kami,", widthPx * 0.50f, heightPx * 0.892f, pItalicCenter)
+        // Blok Hormat Kami dinaikkan sedikit dari pinggir bawah agar seimbang dengan penutup
+        val hormatY = (closeY + heightPx * 0.026f).coerceIn(heightPx * 0.855f, heightPx * 0.888f)
+        pItalicCenter.textSize = widthPx * 0.024f
+        canvas.drawText("Hormat Kami,", widthPx * 0.50f, hormatY, pItalicCenter)
 
         val pKelLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = serifBold
             textAlign = Paint.Align.CENTER
-            textSize = widthPx * 0.023f
+            textSize = widthPx * 0.025f
         }
-        canvas.drawText("KELUARGA", widthPx * 0.50f, heightPx * 0.922f, pKelLabel)
+        canvas.drawText("KELUARGA", widthPx * 0.50f, hormatY + (heightPx * 0.028f), pKelLabel)
 
         val pKelBawah = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = serifBold
             textAlign = Paint.Align.CENTER
-            textSize = widthPx * 0.034f
+            textSize = widthPx * 0.037f
             isUnderlineText = true
         }
-        canvas.drawText(etUndKeluargaBawah.text.toString(), widthPx * 0.50f, heightPx * 0.948f, pKelBawah)
+        canvas.drawText(etUndKeluargaBawah.text.toString(), widthPx * 0.50f, hormatY + (heightPx * 0.058f), pKelBawah)
 
         return bmp
     }
@@ -1104,6 +1118,7 @@ class MainActivity : Activity() {
         } else if (requestCode == PICK_FRAME_CODE) {
             try {
                 customUndanganFrame = loadOptimizedBitmap(uri)
+                (ivPreviewUndangan as? ZoomableImageView)?.resetZoom()
                 updateUndanganPreview()
                 Toast.makeText(this, "Bingkai undangan dari galeri diterapkan", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
