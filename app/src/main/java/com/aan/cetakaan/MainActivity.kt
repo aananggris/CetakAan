@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.*
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,12 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.*
 import androidx.core.content.FileProvider
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -34,12 +41,15 @@ import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
 
-    // --- KOMPONEN TAB PAS FOTO ---
+    // --- KOMPONEN NAVIGASI 3 TAB ---
     private lateinit var layoutTabPhoto: LinearLayout
     private lateinit var layoutTabUndangan: LinearLayout
+    private lateinit var layoutTabScan: LinearLayout
     private lateinit var btnTabPhoto: Button
     private lateinit var btnTabUndangan: Button
+    private lateinit var btnTabScan: Button
 
+    // --- KOMPONEN TAB 1: PAS FOTO ---
     private lateinit var a4Paper: FrameLayout
     private lateinit var seekBrightness: SeekBar
     private lateinit var tvBrightnessVal: TextView
@@ -53,13 +63,18 @@ class MainActivity : Activity() {
 
     private val a4WidthCm = 21.0f
     private val a4HeightCm = 29.7f
+    private val f4WidthCm = 21.5f
+    private val f4HeightCm = 33.0f
     private val f4LandWidthCm = 33.0f
     private val f4LandHeightCm = 21.5f
 
     private val PICK_IMAGE_CODE = 101
     private val PICK_FRAME_CODE = 102
+    private val SCAN_DOC_CODE = 103
+    private val PICK_PDF_IMPORT_CODE = 104
+    private val PICK_IMAGE_SCAN_CODE = 105
 
-    // --- KOMPONEN TAB UNDANGAN ---
+    // --- KOMPONEN TAB 2: UNDANGAN ---
     private lateinit var spinnerTemplateBingkai: Spinner
     private lateinit var spinnerKategoriUndangan: Spinner
     private lateinit var ivPreviewUndangan: ImageView
@@ -88,11 +103,25 @@ class MainActivity : Activity() {
     private lateinit var etUndTempat2: EditText
     private lateinit var etUndKeluargaBawah: EditText
 
-    // 0 = bg_undangan_1 (Tahlil/Tasyakuran/Maulid)
-    // 1 = bg_undangan_2 (Walimatul Ursy / Split Khitan)
-    // 2 = bg_undangan_3 (Selapan / Tedhak Siten / Aqiqah / Split)
     private var activeTemplateIndex = 0
     private var customUndanganFrame: Bitmap? = null
+
+    // --- KOMPONEN TAB 3: SCAN DOKUMEN & PDF EDITOR ---
+    data class ScannedPage(
+        val originalBitmap: Bitmap,
+        var filterMode: Int = 0, // 0 = Asli, 1 = Bersih (Hapus Abu/Bayangan), 2 = Hitam Putih Tajam
+        var rotationDeg: Int = 0, // 0, 90, 180, 270
+        var paperMode: Int = 0   // 0 = Fit Kertas (Utuh), 1 = Fill/Crop Penuh
+    )
+
+    private val scannedPages = mutableListOf<ScannedPage>()
+    private var currentScanIndex = 0
+
+    private lateinit var ivPreviewScan: ImageView
+    private lateinit var tvScanPageIndicator: TextView
+    private lateinit var spinnerScanPaperSize: Spinner
+    private lateinit var spinnerScanFilter: Spinner
+    private lateinit var spinnerScanFitMode: Spinner
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,7 +135,7 @@ class MainActivity : Activity() {
         try {
             setContentView(R.layout.activity_main)
 
-            // --- ANIMASI INTRO OPENING LOGO (1 DETIK: FADE IN & FADE OUT) ---
+            // --- ANIMASI INTRO OPENING LOGO ---
             val splashOverlay = findViewById<FrameLayout>(R.id.splashOverlay)
             val ivSplashLogo = findViewById<ImageView>(R.id.ivSplashLogo)
             val tvSplashTitle = findViewById<TextView>(R.id.tvSplashTitle)
@@ -132,41 +161,52 @@ class MainActivity : Activity() {
                 .setDuration(350L)
                 .start()
 
-            // --- INISIALISASI TAB & TOMBOL ELEGAN ---
+            // --- INISIALISASI 3 TAB UTAMA ---
             layoutTabPhoto = findViewById(R.id.layoutTabPhoto)
             layoutTabUndangan = findViewById(R.id.layoutTabUndangan)
+            layoutTabScan = findViewById(R.id.layoutTabScan)
             btnTabPhoto = findViewById(R.id.btnTabPhoto)
             btnTabUndangan = findViewById(R.id.btnTabUndangan)
+            btnTabScan = findViewById(R.id.btnTabScan)
 
-            btnTabPhoto.setOnClickListener {
-                layoutTabPhoto.visibility = View.VISIBLE
-                layoutTabUndangan.visibility = View.GONE
-                btnTabPhoto.setBackgroundResource(R.drawable.bg_btn_gold)
-                btnTabPhoto.setTextColor(Color.parseColor("#111111"))
-                btnTabUndangan.setBackgroundResource(R.drawable.bg_btn_outline_dark)
-                btnTabUndangan.setTextColor(Color.parseColor("#E9ECEF"))
-            }
-
+            btnTabPhoto.setOnClickListener { switchActiveTab(0) }
             btnTabUndangan.setOnClickListener {
-                layoutTabPhoto.visibility = View.GONE
-                layoutTabUndangan.visibility = View.VISIBLE
-                btnTabUndangan.setBackgroundResource(R.drawable.bg_btn_gold)
-                btnTabUndangan.setTextColor(Color.parseColor("#111111"))
-                btnTabPhoto.setBackgroundResource(R.drawable.bg_btn_outline_dark)
-                btnTabPhoto.setTextColor(Color.parseColor("#E9ECEF"))
+                switchActiveTab(1)
                 updateUndanganPreview()
+            }
+            btnTabScan.setOnClickListener {
+                switchActiveTab(2)
+                updateScanPreview()
             }
 
             initPhotoTab()
             initUndanganTab()
+            initScanTab()
 
         } catch (e: Exception) {
             showErrorDialog("Error Layar Utama:\n${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
+    private fun switchActiveTab(tabIndex: Int) {
+        layoutTabPhoto.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
+        layoutTabUndangan.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
+        layoutTabScan.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
+
+        val tabs = listOf(btnTabPhoto, btnTabUndangan, btnTabScan)
+        tabs.forEachIndexed { idx, btn ->
+            if (idx == tabIndex) {
+                btn.setBackgroundResource(R.drawable.bg_btn_gold)
+                btn.setTextColor(Color.parseColor("#111111"))
+            } else {
+                btn.setBackgroundResource(R.drawable.bg_btn_outline_dark)
+                btn.setTextColor(Color.parseColor("#E9ECEF"))
+            }
+        }
+    }
+
     // =========================================================================
-    // INISIALISASI TAB 1: PAS FOTO (A4)
+    // TAB 1: PAS FOTO (A4)
     // =========================================================================
     private fun initPhotoTab() {
         a4Paper = findViewById(R.id.a4Paper)
@@ -284,19 +324,21 @@ class MainActivity : Activity() {
             }
             val opsi = arrayOf(
                 "Langsung Cetak via Brother Mobile Connect",
-                "Simpan File PDF ke Folder Downloads",
+                "Simpan PDF ke Documents/AisyPrinting/Pas_Foto",
+                "Simpan PNG ke Pictures/AisyPrinting/Pas_Foto",
                 "Cetak via Layanan Sistem Android (Print Spooler)"
             )
             AlertDialog.Builder(this)
-                .setTitle("Pilih Output Cetak Pas Foto (A4)")
+                .setTitle("Pilih Output Pas Foto (A4)")
                 .setItems(opsi) { _, which ->
                     val selectedDpiStr = spinnerDpi.selectedItem.toString().split(" ")[0]
                     val dpi = selectedDpiStr.toIntOrNull() ?: 300
                     val bmp = renderHighResA4Bitmap(dpi)
                     when (which) {
                         0 -> sendBitmapAsPdfToBrother(bmp, a4WidthCm, a4HeightCm, "AisyPrinting_PasFoto_A4")
-                        1 -> saveBitmapAsPdfToDownloads(bmp, a4WidthCm, a4HeightCm, "AisyPrinting_PasFoto_A4_${dpi}DPI")
-                        2 -> printBitmapViaSystem(bmp, PrintAttributes.MediaSize.ISO_A4, "AisyPrinting_PasFoto_A4")
+                        1 -> saveSinglePagePdfToFolder(bmp, a4WidthCm, a4HeightCm, "Pas_Foto", "PasFoto_A4_${dpi}DPI")
+                        2 -> saveBitmapPngToPictures(bmp, "Pas_Foto", "PasFoto_A4_${dpi}DPI")
+                        3 -> printBitmapViaSystem(bmp, PrintAttributes.MediaSize.ISO_A4, "AisyPrinting_PasFoto_A4")
                     }
                 }
                 .show()
@@ -304,7 +346,7 @@ class MainActivity : Activity() {
     }
 
     // =========================================================================
-    // INISIALISASI TAB 2: UNDANGAN KENDUREN (3 TEMPLATE + SPLIT MULTI-AGENDA)
+    // TAB 2: UNDANGAN KENDUREN (3 TEMPLATE + SPLIT + SIMPAN/BUKA PROYEK)
     // =========================================================================
     private fun initUndanganTab() {
         spinnerTemplateBingkai = findViewById(R.id.spinnerTemplateBingkai)
@@ -380,19 +422,28 @@ class MainActivity : Activity() {
             startActivityForResult(Intent.createChooser(intent, "Pilih Bingkai Kosong dari Galeri"), PICK_FRAME_CODE)
         }
 
+        findViewById<Button>(R.id.btnSaveProjectUndangan).setOnClickListener {
+            showSaveUndanganProjectDialog()
+        }
+
+        findViewById<Button>(R.id.btnLoadProjectUndangan).setOnClickListener {
+            showLoadProjectDialog(prefixFilter = "UND_")
+        }
+
         findViewById<Button>(R.id.btnPrintUndangan).setOnClickListener {
             val opsi = arrayOf(
                 "Langsung Cetak F4 (2 Undangan) via Brother Mobile Connect",
-                "Simpan File PDF F4 (2 Undangan) ke Folder Downloads"
+                "Simpan PDF F4 ke Documents/AisyPrinting/Undangan",
+                "Simpan PNG F4 ke Pictures/AisyPrinting/Undangan"
             )
             AlertDialog.Builder(this)
-                .setTitle("Cetak Undangan F4 Landscape (2-in-1)")
+                .setTitle("Output Undangan F4 Landscape (2-in-1)")
                 .setItems(opsi) { _, which ->
                     val f4Bitmap = renderF4LandscapeDoubleUndangan(dpi = 300)
-                    if (which == 0) {
-                        sendBitmapAsPdfToBrother(f4Bitmap, f4LandWidthCm, f4LandHeightCm, "AisyPrinting_Undangan_F4")
-                    } else {
-                        saveBitmapAsPdfToDownloads(f4Bitmap, f4LandWidthCm, f4LandHeightCm, "AisyPrinting_Undangan_F4")
+                    when (which) {
+                        0 -> sendBitmapAsPdfToBrother(f4Bitmap, f4LandWidthCm, f4LandHeightCm, "AisyPrinting_Undangan_F4")
+                        1 -> saveSinglePagePdfToFolder(f4Bitmap, f4LandWidthCm, f4LandHeightCm, "Undangan", "Undangan_F4")
+                        2 -> saveBitmapPngToPictures(f4Bitmap, "Undangan", "Undangan_F4")
                     }
                 }
                 .show()
@@ -556,9 +607,6 @@ class MainActivity : Activity() {
         ivPreviewUndangan.setImageBitmap(previewBmp)
     }
 
-    // =========================================================================
-    // RENDER 1 LEMBAR UNDANGAN (KOORDINAT & FONT DISESUAIKAN TIAP TEMPLATE)
-    // =========================================================================
     private fun renderSingleUndangan(widthPx: Int, heightPx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -580,7 +628,6 @@ class MainActivity : Activity() {
             canvas.drawBitmap(frameBmp, null, Rect(0, 0, widthPx, heightPx), Paint(Paint.FILTER_BITMAP_FLAG))
         }
 
-        // Gaya Huruf Klasik Serif (Setara Book Antiqua)
         val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         val serifItalic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         val serifBoldItalic = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
@@ -606,7 +653,6 @@ class MainActivity : Activity() {
             textAlign = Paint.Align.LEFT
         }
 
-        // --- 1. KOP ATAS SESUAI TEMPLATE ---
         when (activeTemplateIndex) {
             0 -> {
                 pBoldCenter.textSize = widthPx * 0.032f
@@ -652,7 +698,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // --- 2. BADAN UNDANGAN ---
         val isSplit2 = boxSplitAgenda2.visibility == View.VISIBLE
         val isSplit3 = boxSplitAgenda3.visibility == View.VISIBLE
 
@@ -712,7 +757,6 @@ class MainActivity : Activity() {
             canvas.drawText(etUndAgenda3.text.toString(), widthPx * 0.50f, curY, pBoldItalicCenter)
         }
 
-        // --- 3. RINCIAN WAKTU & TEMPAT ---
         val jadwalStartY = if (activeTemplateIndex == 0 && !isSplit2) {
             heightPx * 0.588f
         } else {
@@ -754,7 +798,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // --- 4. KALIMAT PENUTUP & KELUARGA HORMAT KAMI ---
         val penutupStartY = (jadwalStartY + rowStep * 5.3f).coerceAtMost(heightPx * 0.785f)
         pItalicCenter.textSize = widthPx * 0.0235f
         val penutupLines = listOf(
@@ -798,7 +841,6 @@ class MainActivity : Activity() {
         return bmp
     }
 
-    // Merender Kertas F4 Landscape (33 cm x 21.5 cm) berisi 2 Undangan Kembar Kiri & Kanan
     private fun renderF4LandscapeDoubleUndangan(dpi: Int): Bitmap {
         val f4PxW = ((f4LandWidthCm / 2.54f) * dpi).roundToInt()
         val f4PxH = ((f4LandHeightCm / 2.54f) * dpi).roundToInt()
@@ -830,7 +872,739 @@ class MainActivity : Activity() {
     }
 
     // =========================================================================
-    // FUNGSI BANTU PAS FOTO & EKSPOR PDF / BROTHER MOBILE CONNECT
+    // TAB 3: SCAN DOKUMEN ML KIT & EDITOR PDF LANJUTAN
+    // =========================================================================
+    private fun initScanTab() {
+        ivPreviewScan = findViewById(R.id.ivPreviewScan)
+        tvScanPageIndicator = findViewById(R.id.tvScanPageIndicator)
+        spinnerScanPaperSize = findViewById(R.id.spinnerScanPaperSize)
+        spinnerScanFilter = findViewById(R.id.spinnerScanFilter)
+        spinnerScanFitMode = findViewById(R.id.spinnerScanFitMode)
+
+        spinnerScanPaperSize.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            arrayOf("A4 (21 x 29,7 cm)", "F4 / Folio (21,5 x 33 cm)")
+        )
+        spinnerScanFilter.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            arrayOf("Filter: Asli", "Filter: Bersih (Hapus Abu/Bayangan)", "Filter: Hitam Putih Tajam (Teks/Faktur)")
+        )
+        spinnerScanFitMode.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            arrayOf("Fit Kertas (Utuh)", "Crop Penuh (Fill Kertas)")
+        )
+
+        spinnerScanPaperSize.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                updateScanPreview()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        spinnerScanFilter.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (scannedPages.isNotEmpty() && currentScanIndex in scannedPages.indices) {
+                    scannedPages[currentScanIndex].filterMode = pos
+                    updateScanPreview()
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        spinnerScanFitMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (scannedPages.isNotEmpty() && currentScanIndex in scannedPages.indices) {
+                    scannedPages[currentScanIndex].paperMode = pos
+                    updateScanPreview()
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        // 1. Kamera Scan Dokumen ML Kit (SCANNER_MODE_FULL)
+        findViewById<Button>(R.id.btnStartMlKitScan).setOnClickListener {
+            launchMlKitDocumentScanner()
+        }
+
+        // 2. Import Gambar dari Galeri atau File PDF
+        findViewById<Button>(R.id.btnImportScanGallery).setOnClickListener {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+            startActivityForResult(Intent.createChooser(intent, "Pilih Foto Dokumen"), PICK_IMAGE_SCAN_CODE)
+        }
+
+        findViewById<Button>(R.id.btnImportPdfToScan).setOnClickListener {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "application/pdf" }
+            startActivityForResult(Intent.createChooser(intent, "Pilih File PDF"), PICK_PDF_IMPORT_CODE)
+        }
+
+        // 3. Navigasi Halaman & Reorder Pages
+        findViewById<Button>(R.id.btnScanPrevPage).setOnClickListener {
+            if (currentScanIndex > 0) {
+                currentScanIndex--
+                syncScanSpinnersToCurrentPage()
+                updateScanPreview()
+            }
+        }
+        findViewById<Button>(R.id.btnScanNextPage).setOnClickListener {
+            if (currentScanIndex < scannedPages.size - 1) {
+                currentScanIndex++
+                syncScanSpinnersToCurrentPage()
+                updateScanPreview()
+            }
+        }
+        findViewById<Button>(R.id.btnScanMoveUp).setOnClickListener {
+            if (scannedPages.size > 1 && currentScanIndex > 0) {
+                Collections.swap(scannedPages, currentScanIndex, currentScanIndex - 1)
+                currentScanIndex--
+                updateScanPreview()
+                Toast.makeText(this, "Halaman digeser naik", Toast.LENGTH_SHORT).show()
+            }
+        }
+        findViewById<Button>(R.id.btnScanMoveDown).setOnClickListener {
+            if (scannedPages.size > 1 && currentScanIndex < scannedPages.size - 1) {
+                Collections.swap(scannedPages, currentScanIndex, currentScanIndex + 1)
+                currentScanIndex++
+                updateScanPreview()
+                Toast.makeText(this, "Halaman digeser turun", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // 4. Rotate 90 Kiri / Kanan & Hapus Halaman
+        findViewById<Button>(R.id.btnScanRotateLeft).setOnClickListener {
+            if (scannedPages.isNotEmpty()) {
+                val p = scannedPages[currentScanIndex]
+                p.rotationDeg = (p.rotationDeg + 270) % 360
+                updateScanPreview()
+            }
+        }
+        findViewById<Button>(R.id.btnScanRotateRight).setOnClickListener {
+            if (scannedPages.isNotEmpty()) {
+                val p = scannedPages[currentScanIndex]
+                p.rotationDeg = (p.rotationDeg + 90) % 360
+                updateScanPreview()
+            }
+        }
+        findViewById<Button>(R.id.btnScanDeletePage).setOnClickListener {
+            if (scannedPages.isNotEmpty()) {
+                scannedPages.removeAt(currentScanIndex)
+                if (currentScanIndex >= scannedPages.size) {
+                    currentScanIndex = (scannedPages.size - 1).coerceAtLeast(0)
+                }
+                syncScanSpinnersToCurrentPage()
+                updateScanPreview()
+                Toast.makeText(this, "Halaman dihapus", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // 5. Split PDF (Rentang Halaman / Pecah Tiap 1 Halaman)
+        findViewById<Button>(R.id.btnScanSplitPdf).setOnClickListener {
+            if (scannedPages.isEmpty()) {
+                Toast.makeText(this, "Belum ada halaman dokumen untuk di-split", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            showSplitPdfDialog()
+        }
+
+        // 6. Simpan Proyek & Buka Proyek Scan
+        findViewById<Button>(R.id.btnSaveProjectScan).setOnClickListener {
+            if (scannedPages.isEmpty()) {
+                Toast.makeText(this, "Belum ada dokumen untuk disimpan sebagai proyek", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            showSaveScanProjectDialog()
+        }
+        findViewById<Button>(R.id.btnLoadProjectScan).setOnClickListener {
+            showLoadProjectDialog(prefixFilter = "SCAN_")
+        }
+
+        // 7. Cetak & Ekspor PDF / PNG Multi-Halaman
+        findViewById<Button>(R.id.btnPrintScanDoc).setOnClickListener {
+            if (scannedPages.isEmpty()) {
+                Toast.makeText(this, "Belum ada halaman hasil scan", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val opsi = arrayOf(
+                "Langsung Cetak Multi-Halaman via Brother Mobile Connect",
+                "Simpan PDF ke Documents/AisyPrinting/Dokumen_Scan",
+                "Simpan PNG Halaman Ini ke Pictures/AisyPrinting/Dokumen_Scan",
+                "Simpan Semua Halaman ke PNG (Pictures/AisyPrinting/Dokumen_Scan)"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Cetak / Ekspor Dokumen Scan (${scannedPages.size} Hal)")
+                .setItems(opsi) { _, which ->
+                    val isF4 = spinnerScanPaperSize.selectedItemPosition == 1
+                    val wCm = if (isF4) f4WidthCm else a4WidthCm
+                    val hCm = if (isF4) f4HeightCm else a4HeightCm
+                    val labelPaper = if (isF4) "F4" else "A4"
+
+                    when (which) {
+                        0 -> {
+                            val pdfFile = generateMultiPageScanPdfFile(0 until scannedPages.size, wCm, hCm, dpi = 220, "Scan_${labelPaper}")
+                            if (pdfFile != null) openPdfWithBrother(pdfFile)
+                        }
+                        1 -> {
+                            saveMultiPageScanPdfToDocuments(0 until scannedPages.size, wCm, hCm, dpi = 220, "Scan_${labelPaper}")
+                        }
+                        2 -> {
+                            val bmp = renderScannedPageOnPaper(scannedPages[currentScanIndex], wCm, hCm, dpi = 250)
+                            saveBitmapPngToPictures(bmp, "Dokumen_Scan", "Scan_${labelPaper}_Hal${currentScanIndex + 1}")
+                        }
+                        3 -> {
+                            scannedPages.forEachIndexed { idx, page ->
+                                val bmp = renderScannedPageOnPaper(page, wCm, hCm, dpi = 250)
+                                saveBitmapPngToPictures(bmp, "Dokumen_Scan", "Scan_${labelPaper}_Hal${idx + 1}")
+                            }
+                            Toast.makeText(this, "${scannedPages.size} halaman PNG tersimpan di Pictures/AisyPrinting/Dokumen_Scan", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                .show()
+        }
+
+        updateScanPreview()
+    }
+
+    private fun launchMlKitDocumentScanner() {
+        try {
+            val options = GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setPageLimit(30)
+                .setResultFormats(
+                    GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                    GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+                )
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+
+            val scanner = GmsDocumentScanning.getClient(options)
+            scanner.getStartScanIntent(this)
+                .addOnSuccessListener { intentSender ->
+                    startIntentSenderForResult(intentSender, SCAN_DOC_CODE, null, 0, 0, 0)
+                }
+                .addOnFailureListener { e ->
+                    showErrorDialog("Gagal membuka kamera ML Kit Scanner:\n${e.message}\n\nPastikan Google Play Services aktif.")
+                }
+        } catch (e: Exception) {
+            showErrorDialog("Error ML Kit Scanner: ${e.message}")
+        }
+    }
+
+    private fun syncScanSpinnersToCurrentPage() {
+        if (scannedPages.isEmpty() || currentScanIndex !in scannedPages.indices) return
+        val page = scannedPages[currentScanIndex]
+        spinnerScanFilter.setSelection(page.filterMode)
+        spinnerScanFitMode.setSelection(page.paperMode)
+    }
+
+    private fun updateScanPreview() {
+        if (scannedPages.isEmpty()) {
+            tvScanPageIndicator.text = "Halaman: 0 / 0"
+            ivPreviewScan.setImageBitmap(null)
+            return
+        }
+        currentScanIndex = currentScanIndex.coerceIn(0, scannedPages.size - 1)
+        tvScanPageIndicator.text = "Halaman: ${currentScanIndex + 1} / ${scannedPages.size}"
+
+        val isF4 = spinnerScanPaperSize.selectedItemPosition == 1
+        val wCm = if (isF4) f4WidthCm else a4WidthCm
+        val hCm = if (isF4) f4HeightCm else a4HeightCm
+
+        val previewBmp = renderScannedPageOnPaper(scannedPages[currentScanIndex], wCm, hCm, dpi = 110)
+        ivPreviewScan.setImageBitmap(previewBmp)
+    }
+
+    private fun renderScannedPageOnPaper(page: ScannedPage, paperWCm: Float, paperHCm: Float, dpi: Int): Bitmap {
+        val paperPxW = ((paperWCm / 2.54f) * dpi).roundToInt().coerceAtLeast(200)
+        val paperPxH = ((paperHCm / 2.54f) * dpi).roundToInt().coerceAtLeast(280)
+
+        // 1. Terapkan Rotasi
+        val rotatedBmp = if (page.rotationDeg != 0) {
+            val m = Matrix().apply { postRotate(page.rotationDeg.toFloat()) }
+            Bitmap.createBitmap(page.originalBitmap, 0, 0, page.originalBitmap.width, page.originalBitmap.height, m, true)
+        } else {
+            page.originalBitmap
+        }
+
+        // 2. Gambar di atas kanvas ukuran presisi A4 / F4
+        val sheet = Bitmap.createBitmap(paperPxW, paperPxH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(Color.WHITE)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        when (page.filterMode) {
+            1 -> {
+                // Mode Bersih: Tingkatkan kontras & kecerahan agar latar abu-abu/bayangan menjadi putih bersih
+                val contrast = 1.45f
+                val brightness = 38f
+                val translate = (-0.5f * contrast + 0.5f) * 255f + brightness
+                val cm = ColorMatrix(floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                paint.colorFilter = ColorMatrixColorFilter(cm)
+            }
+            2 -> {
+                // Mode Hitam Putih Tajam (Teks / Faktur / KTP)
+                val grayMatrix = ColorMatrix().apply { setSaturation(0f) }
+                val contrast = 2.6f
+                val translate = (-0.5f * contrast + 0.5f) * 255f + 25f
+                val thresholdMatrix = ColorMatrix(floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                grayMatrix.postConcat(thresholdMatrix)
+                paint.colorFilter = ColorMatrixColorFilter(grayMatrix)
+            }
+        }
+
+        val srcW = rotatedBmp.width.toFloat()
+        val srcH = rotatedBmp.height.toFloat()
+        val marginPx = if (page.paperMode == 0) (0.4f / 2.54f) * dpi else 0f
+        val availW = paperPxW - (marginPx * 2f)
+        val availH = paperPxH - (marginPx * 2f)
+
+        val scale = if (page.paperMode == 0) {
+            minOf(availW / srcW, availH / srcH)
+        } else {
+            maxOf(paperPxW / srcW, paperPxH / srcH)
+        }
+
+        val dstW = srcW * scale
+        val dstH = srcH * scale
+        val left = (paperPxW - dstW) / 2f
+        val top = (paperPxH - dstH) / 2f
+
+        canvas.drawBitmap(rotatedBmp, null, RectF(left, top, left + dstW, top + dstH), paint)
+        return sheet
+    }
+
+    private fun showSplitPdfDialog() {
+        val total = scannedPages.size
+        val opsi = arrayOf(
+            "Pecah Otomatis Tiap 1 Halaman (Menjadi $total File PDF)",
+            "Pisahkan Rentang Halaman Tertentu (Misal: 1-2)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Split PDF (Total $total Halaman)")
+            .setItems(opsi) { _, which ->
+                val isF4 = spinnerScanPaperSize.selectedItemPosition == 1
+                val wCm = if (isF4) f4WidthCm else a4WidthCm
+                val hCm = if (isF4) f4HeightCm else a4HeightCm
+                val labelPaper = if (isF4) "F4" else "A4"
+
+                if (which == 0) {
+                    for (i in 0 until total) {
+                        saveMultiPageScanPdfToDocuments(i..i, wCm, hCm, dpi = 220, "Split_${labelPaper}_Hal${i + 1}")
+                    }
+                    Toast.makeText(this, "$total file PDF terpisah berhasil disimpan di Documents/AisyPrinting/Dokumen_Scan", Toast.LENGTH_LONG).show()
+                } else {
+                    val input = EditText(this).apply {
+                        hint = "Contoh: 1-2 (maksimal $total)"
+                        setText(if (total >= 2) "1-2" else "1-1")
+                    }
+                    val box = FrameLayout(this).apply {
+                        setPadding(48, 20, 48, 10)
+                        addView(input)
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Masukkan Rentang Halaman")
+                        .setMessage("Format: Awal-Akhir (Contoh: 1-2 dari total $total halaman)")
+                        .setView(box)
+                        .setPositiveButton("Split Sekarang") { _, _ ->
+                            val raw = input.text.toString().trim()
+                            val parts = raw.split("-")
+                            val startPage = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 1
+                            val endPage = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: startPage
+                            val safeStart = startPage.coerceIn(1, total) - 1
+                            val safeEnd = endPage.coerceIn(startPage.coerceIn(1, total), total) - 1
+
+                            saveMultiPageScanPdfToDocuments(
+                                safeStart..safeEnd, wCm, hCm, dpi = 220,
+                                "Split_${labelPaper}_Hal${safeStart + 1}-${safeEnd + 1}"
+                            )
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun importPdfPagesToScan(uri: Uri) {
+        try {
+            val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return
+            val renderer = PdfRenderer(pfd)
+            val count = renderer.pageCount.coerceAtMost(30)
+            for (i in 0 until count) {
+                val page = renderer.openPage(i)
+                val scale = 2.0f
+                val bmp = Bitmap.createBitmap(
+                    (page.width * scale).roundToInt(),
+                    (page.height * scale).roundToInt(),
+                    Bitmap.Config.ARGB_8888
+                )
+                val c = Canvas(bmp)
+                c.drawColor(Color.WHITE)
+                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                page.close()
+                scannedPages.add(ScannedPage(bmp))
+            }
+            renderer.close()
+            pfd.close()
+            currentScanIndex = (scannedPages.size - 1).coerceAtLeast(0)
+            syncScanSpinnersToCurrentPage()
+            updateScanPreview()
+            Toast.makeText(this, "$count halaman PDF berhasil dimuat", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            showErrorDialog("Gagal membaca file PDF: ${e.message}")
+        }
+    }
+
+    // =========================================================================
+    // MANAJEMEN PENYIMPANAN FOLDER INTERNAL & PROYEK (Documents/AisyPrinting)
+    // =========================================================================
+    private fun getProjectStorageDir(): File {
+        val baseDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+        val projDir = File(baseDir, "AisyPrinting/Project")
+        if (!projDir.exists()) projDir.mkdirs()
+        return projDir
+    }
+
+    private fun showSaveUndanganProjectDialog() {
+        val input = EditText(this).apply {
+            hint = "Nama proyek (misal: Tahlil_Bpk_Ahmad)"
+            setText(etUndNamaUtama.text.toString().replace(" ", "_").take(25))
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(48, 20, 48, 10)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Simpan Proyek Undangan")
+            .setMessage("Proyek akan disimpan ke folder AisyPrinting/Project/:")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                val rawName = input.text.toString().trim().ifEmpty { "Undangan_${System.currentTimeMillis()}" }
+                val safeName = rawName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                try {
+                    val json = JSONObject().apply {
+                        put("type", "UNDANGAN")
+                        put("templateIndex", activeTemplateIndex)
+                        put("kategoriIndex", spinnerKategoriUndangan.selectedItemPosition)
+                        put("keluargaAtas", etUndKeluargaAtas.text.toString())
+                        put("judulAcara", etUndJudulAcara.text.toString())
+                        put("noSumbangan", cbNoSumbangan.isChecked)
+                        put("pembuka", etUndPembuka.text.toString())
+                        put("namaUtama", etUndNamaUtama.text.toString())
+                        put("subAgenda2", etUndSubAgenda2.text.toString())
+                        put("nama2", etUndNama2.text.toString())
+                        put("agenda3", etUndAgenda3.text.toString())
+                        put("hari", etUndHari.text.toString())
+                        put("tanggal", etUndTanggal.text.toString())
+                        put("jam", etUndJam.text.toString())
+                        put("tempat1", etUndTempat1.text.toString())
+                        put("tempat2", etUndTempat2.text.toString())
+                        put("keluargaBawah", etUndKeluargaBawah.text.toString())
+                    }
+                    val file = File(getProjectStorageDir(), "UND_${safeName}.json")
+                    file.writeText(json.toString())
+
+                    // Duplikasi juga ke Public Documents/AisyPrinting/Project agar terlihat di File Manager HP
+                    mirrorProjectJsonToPublicDocuments("UND_${safeName}.json", json.toString())
+
+                    Toast.makeText(this, "Proyek Undangan tersimpan:\nAisyPrinting/Project/UND_${safeName}.json", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    showErrorDialog("Gagal menyimpan proyek: ${e.message}")
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showSaveScanProjectDialog() {
+        val input = EditText(this).apply {
+            hint = "Nama proyek scan (misal: Berkas_KK_KTP)"
+            setText("Dokumen_Scan_${SimpleDateFormat("ddMM_HHmm", Locale.getDefault()).format(Date())}")
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(48, 20, 48, 10)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Simpan Proyek Scan Dokumen")
+            .setMessage("Menyimpan ${scannedPages.size} halaman ke AisyPrinting/Project/:")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                val rawName = input.text.toString().trim().ifEmpty { "Scan_${System.currentTimeMillis()}" }
+                val safeName = rawName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                try {
+                    val pagesArr = JSONArray()
+                    scannedPages.forEach { page ->
+                        val baos = ByteArrayOutputStream()
+                        page.originalBitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                        val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                        val pObj = JSONObject().apply {
+                            put("filterMode", page.filterMode)
+                            put("rotationDeg", page.rotationDeg)
+                            put("paperMode", page.paperMode)
+                            put("imgBase64", b64)
+                        }
+                        pagesArr.put(pObj)
+                    }
+                    val root = JSONObject().apply {
+                        put("type", "SCAN")
+                        put("paperSizeIndex", spinnerScanPaperSize.selectedItemPosition)
+                        put("pages", pagesArr)
+                    }
+                    val file = File(getProjectStorageDir(), "SCAN_${safeName}.json")
+                    file.writeText(root.toString())
+                    Toast.makeText(this, "Proyek Scan tersimpan:\nAisyPrinting/Project/SCAN_${safeName}.json", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    showErrorDialog("Gagal menyimpan proyek scan: ${e.message}")
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showLoadProjectDialog(prefixFilter: String) {
+        val dir = getProjectStorageDir()
+        val files = dir.listFiles { f -> f.name.startsWith(prefixFilter) && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+
+        if (files.isEmpty()) {
+            Toast.makeText(this, "Belum ada proyek tersimpan di AisyPrinting/Project/", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val names = files.map { it.name.removePrefix(prefixFilter).removeSuffix(".json") }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih Proyek Tersimpan")
+            .setItems(names) { _, which ->
+                val chosenFile = files[which]
+                try {
+                    val json = JSONObject(chosenFile.readText())
+                    if (prefixFilter == "UND_") {
+                        val tplIdx = json.optInt("templateIndex", 0)
+                        val katIdx = json.optInt("kategoriIndex", 0)
+                        spinnerTemplateBingkai.setSelection(tplIdx)
+                        spinnerKategoriUndangan.postDelayed({
+                            if (katIdx < spinnerKategoriUndangan.count) {
+                                spinnerKategoriUndangan.setSelection(katIdx)
+                            }
+                            etUndKeluargaAtas.setText(json.optString("keluargaAtas"))
+                            etUndJudulAcara.setText(json.optString("judulAcara"))
+                            cbNoSumbangan.isChecked = json.optBoolean("noSumbangan", false)
+                            etUndPembuka.setText(json.optString("pembuka"))
+                            etUndNamaUtama.setText(json.optString("namaUtama"))
+                            etUndSubAgenda2.setText(json.optString("subAgenda2"))
+                            etUndNama2.setText(json.optString("nama2"))
+                            etUndAgenda3.setText(json.optString("agenda3"))
+                            etUndHari.setText(json.optString("hari"))
+                            etUndTanggal.setText(json.optString("tanggal"))
+                            etUndJam.setText(json.optString("jam"))
+                            etUndTempat1.setText(json.optString("tempat1"))
+                            etUndTempat2.setText(json.optString("tempat2"))
+                            etUndKeluargaBawah.setText(json.optString("keluargaBawah"))
+                            updateUndanganPreview()
+                        }, 150L)
+                        Toast.makeText(this, "Proyek Undangan dimuat", Toast.LENGTH_SHORT).show()
+                    } else if (prefixFilter == "SCAN_") {
+                        scannedPages.clear()
+                        spinnerScanPaperSize.setSelection(json.optInt("paperSizeIndex", 0))
+                        val pagesArr = json.getJSONArray("pages")
+                        for (i in 0 until pagesArr.length()) {
+                            val pObj = pagesArr.getJSONObject(i)
+                            val bytes = android.util.Base64.decode(pObj.getString("imgBase64"), android.util.Base64.DEFAULT)
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            if (bmp != null) {
+                                scannedPages.add(
+                                    ScannedPage(
+                                        originalBitmap = bmp,
+                                        filterMode = pObj.optInt("filterMode", 0),
+                                        rotationDeg = pObj.optInt("rotationDeg", 0),
+                                        paperMode = pObj.optInt("paperMode", 0)
+                                    )
+                                )
+                            }
+                        }
+                        currentScanIndex = 0
+                        syncScanSpinnersToCurrentPage()
+                        updateScanPreview()
+                        Toast.makeText(this, "Proyek Scan (${scannedPages.size} hal) dimuat", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    showErrorDialog("Gagal membuka proyek: ${e.message}")
+                }
+            }
+            .show()
+    }
+
+    private fun mirrorProjectJsonToPublicDocuments(fileName: String, content: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/AisyPrinting/Project")
+                }
+                val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "AisyPrinting/Project")
+                if (!dir.exists()) dir.mkdirs()
+                File(dir, fileName).writeText(content)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveSinglePagePdfToFolder(bmp: Bitmap, widthCm: Float, heightCm: Float, subFolder: String, prefixName: String) {
+        try {
+            val pageWidthPts = ((widthCm / 2.54f) * 72f).roundToInt()
+            val pageHeightPts = ((heightCm / 2.54f) * 72f).roundToInt()
+
+            val pdfDocument = PdfDocument()
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            page.canvas.drawBitmap(bmp, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
+            pdfDocument.finishPage(page)
+
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val fileName = "${prefixName}_$timeStamp.pdf"
+            val relPath = "${Environment.DIRECTORY_DOCUMENTS}/AisyPrinting/$subFolder"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                }
+                val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out -> pdfDocument.writeTo(out) }
+                    Toast.makeText(this, "PDF tersimpan di Documents/AisyPrinting/$subFolder:\n$fileName", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "AisyPrinting/$subFolder")
+                if (!dir.exists()) dir.mkdirs()
+                val file = File(dir, fileName)
+                FileOutputStream(file).use { out -> pdfDocument.writeTo(out) }
+                Toast.makeText(this, "PDF tersimpan di Documents/AisyPrinting/$subFolder:\n$fileName", Toast.LENGTH_LONG).show()
+            }
+            pdfDocument.close()
+        } catch (e: Exception) {
+            showErrorDialog("Gagal menyimpan PDF: ${e.message}")
+        }
+    }
+
+    private fun saveBitmapPngToPictures(bmp: Bitmap, subFolder: String, prefixName: String) {
+        try {
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val fileName = "${prefixName}_$timeStamp.png"
+            val relPath = "${Environment.DIRECTORY_PICTURES}/AisyPrinting/$subFolder"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    Toast.makeText(this, "PNG tersimpan di Pictures/AisyPrinting/$subFolder:\n$fileName", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "AisyPrinting/$subFolder")
+                if (!dir.exists()) dir.mkdirs()
+                val file = File(dir, fileName)
+                FileOutputStream(file).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                Toast.makeText(this, "PNG tersimpan di Pictures/AisyPrinting/$subFolder:\n$fileName", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            showErrorDialog("Gagal menyimpan PNG: ${e.message}")
+        }
+    }
+
+    private fun generateMultiPageScanPdfFile(
+        pageRange: IntRange, widthCm: Float, heightCm: Float, dpi: Int, prefixName: String
+    ): File? {
+        return try {
+            val pageWidthPts = ((widthCm / 2.54f) * 72f).roundToInt()
+            val pageHeightPts = ((heightCm / 2.54f) * 72f).roundToInt()
+            val pdfDocument = PdfDocument()
+
+            var pageNum = 1
+            for (idx in pageRange) {
+                if (idx !in scannedPages.indices) continue
+                val pageBmp = renderScannedPageOnPaper(scannedPages[idx], widthCm, heightCm, dpi)
+                val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, pageNum++).create()
+                val page = pdfDocument.startPage(pageInfo)
+                page.canvas.drawBitmap(pageBmp, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
+                pdfDocument.finishPage(page)
+            }
+
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val pdfFile = File(cacheDir, "${prefixName}_$timeStamp.pdf")
+            FileOutputStream(pdfFile).use { out -> pdfDocument.writeTo(out) }
+            pdfDocument.close()
+            pdfFile
+        } catch (e: Exception) {
+            showErrorDialog("Gagal membuat PDF multi-halaman: ${e.message}")
+            null
+        }
+    }
+
+    private fun saveMultiPageScanPdfToDocuments(
+        pageRange: IntRange, widthCm: Float, heightCm: Float, dpi: Int, prefixName: String
+    ) {
+        val tempFile = generateMultiPageScanPdfFile(pageRange, widthCm, heightCm, dpi, prefixName) ?: return
+        try {
+            val fileName = tempFile.name
+            val relPath = "${Environment.DIRECTORY_DOCUMENTS}/AisyPrinting/Dokumen_Scan"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                }
+                val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        tempFile.inputStream().use { inp -> inp.copyTo(out) }
+                    }
+                    Toast.makeText(this, "PDF tersimpan di Documents/AisyPrinting/Dokumen_Scan:\n$fileName", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "AisyPrinting/Dokumen_Scan")
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, fileName)
+                tempFile.copyTo(outFile, overwrite = true)
+                Toast.makeText(this, "PDF tersimpan di Documents/AisyPrinting/Dokumen_Scan:\n$fileName", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            showErrorDialog("Gagal menyimpan PDF ke Documents: ${e.message}")
+        }
+    }
+
+    // =========================================================================
+    // EKSPOR KE BROTHER MOBILE CONNECT & PRINT SPOOLER
     // =========================================================================
     private fun sendBitmapAsPdfToBrother(bmp: Bitmap, widthCm: Float, heightCm: Float, prefixName: String) {
         try {
@@ -848,79 +1622,45 @@ class MainActivity : Activity() {
             FileOutputStream(pdfFile).use { out -> pdfDocument.writeTo(out) }
             pdfDocument.close()
 
-            val pdfUri: Uri = FileProvider.getUriForFile(this, "com.aan.cetakaan.fileprovider", pdfFile)
-
-            val brotherPackages = listOf(
-                "com.brother.mfc.mobileconnect",
-                "com.brother.ptouch.iprintandlabel",
-                "com.brother.mfc.brprint"
-            )
-            val installedBrotherPkg = brotherPackages.firstOrNull { pkg ->
-                try {
-                    packageManager.getPackageInfo(pkg, 0)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            }
-
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(pdfUri, "application/pdf")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (installedBrotherPkg != null) setPackage(installedBrotherPkg)
-            }
-
-            try {
-                startActivity(viewIntent)
-            } catch (_: Exception) {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/pdf"
-                    putExtra(Intent.EXTRA_STREAM, pdfUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    if (installedBrotherPkg != null) setPackage(installedBrotherPkg)
-                }
-                startActivity(Intent.createChooser(sendIntent, "Buka dengan Brother Mobile Connect"))
-            }
+            openPdfWithBrother(pdfFile)
         } catch (e: Exception) {
             showErrorDialog("Gagal membuka Brother Mobile Connect:\n${e.message}")
         }
     }
 
-    private fun saveBitmapAsPdfToDownloads(bmp: Bitmap, widthCm: Float, heightCm: Float, prefixName: String) {
-        try {
-            val pageWidthPts = ((widthCm / 2.54f) * 72f).roundToInt()
-            val pageHeightPts = ((heightCm / 2.54f) * 72f).roundToInt()
+    private fun openPdfWithBrother(pdfFile: File) {
+        val pdfUri: Uri = FileProvider.getUriForFile(this, "com.aan.cetakaan.fileprovider", pdfFile)
 
-            val pdfDocument = PdfDocument()
-            val pageInfo = PdfDocument.PageInfo.Builder(pageWidthPts, pageHeightPts, 1).create()
-            val page = pdfDocument.startPage(pageInfo)
-            page.canvas.drawBitmap(bmp, null, Rect(0, 0, pageWidthPts, pageHeightPts), null)
-            pdfDocument.finishPage(page)
-
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val fileName = "${prefixName}_$timeStamp.pdf"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    contentResolver.openOutputStream(uri)?.use { out -> pdfDocument.writeTo(out) }
-                    Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val file = File(dir, fileName)
-                FileOutputStream(file).use { out -> pdfDocument.writeTo(out) }
-                Toast.makeText(this, "PDF tersimpan di Downloads:\n$fileName", Toast.LENGTH_LONG).show()
+        val brotherPackages = listOf(
+            "com.brother.mfc.mobileconnect",
+            "com.brother.ptouch.iprintandlabel",
+            "com.brother.mfc.brprint"
+        )
+        val installedBrotherPkg = brotherPackages.firstOrNull { pkg ->
+            try {
+                packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
             }
-            pdfDocument.close()
-        } catch (e: Exception) {
-            showErrorDialog("Gagal menyimpan PDF: ${e.message}")
+        }
+
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(pdfUri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (installedBrotherPkg != null) setPackage(installedBrotherPkg)
+        }
+
+        try {
+            startActivity(viewIntent)
+        } catch (_: Exception) {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, pdfUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (installedBrotherPkg != null) setPackage(installedBrotherPkg)
+            }
+            startActivity(Intent.createChooser(sendIntent, "Buka dengan Brother Mobile Connect"))
         }
     }
 
@@ -995,6 +1735,9 @@ class MainActivity : Activity() {
         }
     }
 
+    // =========================================================================
+    // FUNGSI BANTU PAS FOTO & ACTIVITY RESULT
+    // =========================================================================
     private fun applyBackgroundReplace(targetColor: Int) {
         val current = selectedPhoto
         if (current == null) {
@@ -1124,26 +1867,60 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK || data == null) return
 
-        if (requestCode == PICK_IMAGE_CODE) {
-            try {
-                val rawBitmap = loadOptimizedBitmap(uri)
-                if (rawBitmap != null) {
-                    showInteractiveCropDialog(rawBitmap, pendingWidthCm, pendingHeightCm)
+        when (requestCode) {
+            PICK_IMAGE_CODE -> {
+                val uri = data.data ?: return
+                try {
+                    val rawBitmap = loadOptimizedBitmap(uri)
+                    if (rawBitmap != null) {
+                        showInteractiveCropDialog(rawBitmap, pendingWidthCm, pendingHeightCm)
+                    }
+                } catch (e: Exception) {
+                    showErrorDialog("Gagal memproses foto: ${e.message}")
                 }
-            } catch (e: Exception) {
-                showErrorDialog("Gagal memproses foto: ${e.message}")
             }
-        } else if (requestCode == PICK_FRAME_CODE) {
-            try {
-                customUndanganFrame = loadOptimizedBitmap(uri)
-                (ivPreviewUndangan as? ZoomableImageView)?.resetZoom()
-                updateUndanganPreview()
-                Toast.makeText(this, "Bingkai undangan dari galeri diterapkan", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                showErrorDialog("Gagal memuat bingkai: ${e.message}")
+            PICK_FRAME_CODE -> {
+                val uri = data.data ?: return
+                try {
+                    customUndanganFrame = loadOptimizedBitmap(uri)
+                    (ivPreviewUndangan as? ZoomableImageView)?.resetZoom()
+                    updateUndanganPreview()
+                    Toast.makeText(this, "Bingkai undangan dari galeri diterapkan", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    showErrorDialog("Gagal memuat bingkai: ${e.message}")
+                }
+            }
+            SCAN_DOC_CODE -> {
+                val result = GmsDocumentScanningResult.fromActivityResultIntent(data)
+                val pages = result?.pages
+                if (!pages.isNullOrEmpty()) {
+                    for (page in pages) {
+                        val bmp = loadOptimizedBitmap(page.imageUri)
+                        if (bmp != null) {
+                            scannedPages.add(ScannedPage(bmp))
+                        }
+                    }
+                    currentScanIndex = (scannedPages.size - 1).coerceAtLeast(0)
+                    syncScanSpinnersToCurrentPage()
+                    updateScanPreview()
+                    Toast.makeText(this, "${pages.size} halaman berhasil di-scan", Toast.LENGTH_SHORT).show()
+                }
+            }
+            PICK_IMAGE_SCAN_CODE -> {
+                val uri = data.data ?: return
+                val bmp = loadOptimizedBitmap(uri)
+                if (bmp != null) {
+                    scannedPages.add(ScannedPage(bmp))
+                    currentScanIndex = scannedPages.size - 1
+                    syncScanSpinnersToCurrentPage()
+                    updateScanPreview()
+                }
+            }
+            PICK_PDF_IMPORT_CODE -> {
+                val uri = data.data ?: return
+                importPdfPagesToScan(uri)
             }
         }
     }
