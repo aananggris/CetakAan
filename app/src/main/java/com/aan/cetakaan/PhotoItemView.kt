@@ -7,59 +7,58 @@ import android.view.View
 
 class PhotoItemView(
     context: Context,
-    val rawBitmap: Bitmap,
-    val widthCm: Float,
-    val heightCm: Float,
-    var brightness: Float = 0f,
-    var contrast: Float = 1f,
-    var saturation: Float = 1f,
-    var showCutGuide: Boolean = true,
-    var activeBitmap: Bitmap = rawBitmap
+    val originalBitmap: Bitmap,
+    var widthMm: Float,
+    var heightMm: Float
 ) : View(context) {
 
-    var isSelectedPhoto: Boolean = false
-        set(value) {
-            field = value
-            invalidate()
-        }
+    var bgColor: Int? = null
+    var brightness: Float = 0f
+    var contrast: Float = 1f
+    var saturation: Float = 1f
 
-    private val borderPaint = Paint().apply {
-        color = Color.parseColor("#0D6EFD")
+    private var baseBitmap: Bitmap = originalBitmap
+    private var displayBitmap: Bitmap = originalBitmap
+    private var isSelectedItem: Boolean = false
+    private var onSelectListener: ((PhotoItemView) -> Unit)? = null
+
+    private var dX = 0f
+    private var dY = 0f
+
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#D4AF37")
         style = Paint.Style.STROKE
-        strokeWidth = 5f
+        strokeWidth = 6f
     }
 
-    private val cutGuidePaint = Paint().apply {
-        color = Color.parseColor("#888888")
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f
+    fun setOnSelectListener(listener: (PhotoItemView) -> Unit) {
+        onSelectListener = listener
     }
 
-    private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private var lastTouchX = 0f
-    private var lastTouchY = 0f
-    var onSelected: ((PhotoItemView) -> Unit)? = null
-
-    init {
-        applyColorAdjustments(brightness, contrast, saturation)
-    }
-
-    fun setEditedBitmap(newBmp: Bitmap) {
-        activeBitmap = newBmp
+    fun setSelectedState(selected: Boolean) {
+        isSelectedItem = selected
         invalidate()
     }
 
-    fun resetOriginalBitmap() {
-        activeBitmap = rawBitmap
-        invalidate()
+    fun setProcessedBaseBitmap(bmp: Bitmap) {
+        baseBitmap = bmp
     }
 
-    fun buildColorMatrix(): ColorMatrix {
-        // 1. Matriks Saturasi
-        val satMatrix = ColorMatrix().apply {
-            setSaturation(saturation)
-        }
-        // 2. Matriks Kontras & Kecerahan
+    fun resetBackground() {
+        bgColor = null
+        baseBitmap = originalBitmap
+    }
+
+    fun getCurrentBitmap(): Bitmap? = displayBitmap
+
+    fun applyFilters() {
+        val out = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+
+        val cm = ColorMatrix()
+        cm.setSaturation(saturation)
+
         val scale = contrast
         val translate = (-0.5f * scale + 0.5f) * 255f + brightness
         val bcMatrix = ColorMatrix(
@@ -70,50 +69,44 @@ class PhotoItemView(
                 0f, 0f, 0f, 1f, 0f
             )
         )
-        satMatrix.postConcat(bcMatrix)
-        return satMatrix
-    }
+        cm.postConcat(bcMatrix)
 
-    fun applyColorAdjustments(b: Float, c: Float, s: Float) {
-        brightness = b
-        contrast = c
-        saturation = s
-        photoPaint.colorFilter = ColorMatrixColorFilter(buildColorMatrix())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(cm)
+        }
+        canvas.drawBitmap(baseBitmap, 0f, 0f, paint)
+        displayBitmap = out
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val destRect = Rect(0, 0, width, height)
-        canvas.drawBitmap(activeBitmap, null, destRect, photoPaint)
-
-        if (showCutGuide) {
-            canvas.drawRect(0.5f, 0.5f, width - 0.5f, height - 0.5f, cutGuidePaint)
-        }
-        if (isSelectedPhoto) {
-            canvas.drawRect(2.5f, 2.5f, width - 2.5f, height - 2.5f, borderPaint)
+        val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(displayBitmap, null, rect, bitmapPaint)
+        if (isSelectedItem) {
+            canvas.drawRect(3f, 3f, width - 3f, height - 3f, selectionPaint)
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val parentView = parent as? View ?: return false
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                onSelected?.invoke(this)
-                lastTouchX = event.rawX
-                lastTouchY = event.rawY
+                onSelectListener?.invoke(this)
                 bringToFront()
+                dX = x - event.rawX
+                dY = y - event.rawY
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val dx = event.rawX - lastTouchX
-                val dy = event.rawY - lastTouchY
-                val newX = (x + dx).coerceIn(0f, (parentView.width - width).toFloat().coerceAtLeast(0f))
-                val newY = (y + dy).coerceIn(0f, (parentView.height - height).toFloat().coerceAtLeast(0f))
+                val parentView = parent as? View
+                var newX = event.rawX + dX
+                var newY = event.rawY + dY
+                if (parentView != null) {
+                    newX = newX.coerceIn(0f, (parentView.width - width).coerceAtLeast(0).toFloat())
+                    newY = newY.coerceIn(0f, (parentView.height - height).coerceAtLeast(0).toFloat())
+                }
                 x = newX
                 y = newY
-                lastTouchX = event.rawX
-                lastTouchY = event.rawY
                 return true
             }
         }
