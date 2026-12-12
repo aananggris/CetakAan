@@ -410,12 +410,11 @@
         </LinearLayout>
 
         <!-- Pratinjau F4 Landscape (2 Undangan Kiri-Kanan) -->
-        <ImageView
+        <com.aan.cetakaan.ZoomableImageView 
             android:id="@+id/ivPreviewUndangan"
             android:layout_width="match_parent"
             android:layout_height="190dp"
             android:background="#FFFFFF"
-            android:scaleType="fitCenter"
             android:elevation="3dp"
             android:layout_marginBottom="4dp" />
 
