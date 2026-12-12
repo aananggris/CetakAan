@@ -22,7 +22,7 @@
             <ImageView
                 android:layout_width="34dp"
                 android:layout_height="34dp"
-                android:src="@mipmap/ic_launcher"
+                android:src="@android:drawable/sym_def_app_icon"
                 android:contentDescription="Logo Aisy Printing" />
 
             <LinearLayout
@@ -852,16 +852,28 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                             android:textStyle="bold" />
 
                         <Button
-                            android:id="@+id/btnImportGalleryScan"
+                            android:id="@+id/btnImportScanGallery"
                             android:layout_width="0dp"
                             android:layout_height="38dp"
-                            android:layout_marginHorizontal="3dp"
-                            android:layout_weight="0.9"
+                            android:layout_marginHorizontal="2dp"
+                            android:layout_weight="0.65"
                             android:backgroundTint="#252A34"
                             android:padding="0dp"
                             android:text="GALERI"
                             android:textColor="#FFFFFF"
-                            android:textSize="10sp" />
+                            android:textSize="9sp" />
+
+                        <Button
+                            android:id="@+id/btnImportPdfToScan"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:layout_weight="0.65"
+                            android:backgroundTint="#252A34"
+                            android:padding="0dp"
+                            android:text="PDF"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9sp" />
 
                         <Button
                             android:id="@+id/btnSaveProjectScan"
@@ -876,7 +888,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                             android:textSize="10sp" />
 
                         <Button
-                            android:id="@+id/btnOpenProjectScan"
+                            android:id="@+id/btnLoadProjectScan"
                             android:layout_width="0dp"
                             android:layout_height="38dp"
                             android:layout_marginStart="3dp"
@@ -888,20 +900,20 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                             android:textSize="10sp" />
                     </LinearLayout>
 
-                    <!-- UKURAN KERTAS (A4/F4) & FILTER BERSIH LANJUTAN -->
+                    <!-- UKURAN KERTAS (A4/F4), FILTER & FIT MODE -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:weightSum="2">
+                        android:weightSum="3">
 
                         <Spinner
                             android:id="@+id/spinnerScanPaperSize"
                             android:layout_width="0dp"
                             android:layout_height="36dp"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginEnd="3dp"
                             android:layout_weight="1"
                             android:background="#252A34" />
 
@@ -909,7 +921,15 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                             android:id="@+id/spinnerScanFilter"
                             android:layout_width="0dp"
                             android:layout_height="36dp"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:background="#252A34" />
+
+                        <Spinner
+                            android:id="@+id/spinnerScanFitMode"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="3dp"
                             android:layout_weight="1"
                             android:background="#252A34" />
                     </LinearLayout>
@@ -923,7 +943,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                         android:weightSum="5">
 
                         <Button
-                            android:id="@+id/btnRotateLeftScan"
+                            android:id="@+id/btnScanRotateLeft"
                             android:layout_width="0dp"
                             android:layout_height="34dp"
                             android:layout_marginEnd="2dp"
@@ -935,7 +955,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                             android:textSize="10sp" />
 
                         <Button
-                            android:id="@+id/btnRotateRightScan"
+                            android:id="@+id/btnScanRotateRight"
                             android:layout_width="0dp"
                             android:layout_height="34dp"
                             android:layout_marginHorizontal="2dp"
@@ -1004,7 +1024,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                             android:textStyle="bold" />
 
                         <Button
-                            android:id="@+id/btnExportScanPdf"
+                            android:id="@+id/btnPrintScanDoc"
                             android:layout_width="0dp"
                             android:layout_height="40dp"
                             android:layout_marginStart="4dp"
@@ -1043,7 +1063,7 @@ menghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :"
                 android:layout_height="96dp"
                 android:alpha="0"
                 android:contentDescription="Splash Logo"
-                android:src="@mipmap/ic_launcher" />
+                android:src="@android:drawable/sym_def_app_icon" />
 
             <TextView
                 android:id="@+id/tvSplashTitle"
