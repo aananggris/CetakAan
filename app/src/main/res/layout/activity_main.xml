@@ -345,18 +345,18 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- Baris Kategori & Tombol Cetak F4 -->
+        <!-- Baris 1: Pilih Template Bingkai & Tombol Cetak F4 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="4dp">
+            android:layout_marginBottom="3dp">
 
             <Spinner
-                android:id="@+id/spinnerKategoriUndangan"
+                android:id="@+id/spinnerTemplateBingkai"
                 android:layout_width="0dp"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
                 android:layout_marginEnd="4dp" />
@@ -364,8 +364,8 @@
             <Button
                 android:id="@+id/btnLoadCustomFrame"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:text="Ganti Bingkai"
+                android:layout_height="36dp"
+                android:text="+ Galeri"
                 android:textSize="10sp"
                 android:paddingHorizontal="8dp"
                 android:backgroundTint="#0D6EFD"
@@ -375,7 +375,7 @@
             <Button
                 android:id="@+id/btnPrintUndangan"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:text="Cetak F4 (2x)"
                 android:textSize="11sp"
                 android:textStyle="bold"
@@ -384,11 +384,36 @@
                 android:textColor="#FFFFFF" />
         </LinearLayout>
 
+        <!-- Baris 2: Pilih Jenis / Split Acara Sesuai Template -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="4dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Acara:"
+                android:textStyle="bold"
+                android:textSize="11sp"
+                android:textColor="#212529"
+                android:layout_marginEnd="4dp" />
+
+            <Spinner
+                android:id="@+id/spinnerKategoriUndangan"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="#FFFFFF" />
+        </LinearLayout>
+
         <!-- Pratinjau F4 Landscape (2 Undangan Kiri-Kanan) -->
         <ImageView
             android:id="@+id/ivPreviewUndangan"
             android:layout_width="match_parent"
-            android:layout_height="195dp"
+            android:layout_height="190dp"
             android:background="#FFFFFF"
             android:scaleType="fitCenter"
             android:elevation="3dp"
@@ -410,17 +435,31 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Isi Data Undangan (Pratinjau otomatis berubah):"
+                    android:text="Isi Data Undangan (Otomatis menyesuaikan tata letak template):"
                     android:textStyle="bold"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textColor="#0B5ED7"
                     android:layout_marginBottom="6dp" />
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1. Keluarga Pengundang (Atas):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529"/>
-                <EditText android:id="@+id/etUndKeluargaAtas" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Bapak Joni Harianto" android:textSize="13sp" android:inputType="textCapWords"/>
+                <!-- Kop Keluarga Atas (Khusus Template 1) -->
+                <LinearLayout
+                    android:id="@+id/boxKeluargaAtas"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keluarga Pengundang (Kop Atas):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529"/>
+                    <EditText android:id="@+id/etUndKeluargaAtas" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Bapak Joni Harianto" android:textSize="13sp" android:inputType="textCapWords"/>
+                </LinearLayout>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2. Judul Acara (Di bawah ilustrasi masjid):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
-                <EditText android:id="@+id/etUndJudulAcara" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tahlil 1000 Hari" android:textSize="13sp" android:inputType="textCapWords"/>
+                <!-- Judul Acara Utama -->
+                <LinearLayout
+                    android:id="@+id/boxJudulAcara"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Judul Acara:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                    <EditText android:id="@+id/etUndJudulAcara" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tahlil 1000 Hari" android:textSize="13sp" android:inputType="textCapWords"/>
+                </LinearLayout>
 
                 <CheckBox
                     android:id="@+id/cbNoSumbangan"
@@ -431,26 +470,59 @@
                     android:textSize="11sp"
                     android:textColor="#212529" />
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3. Kalimat Pembuka Acara:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Kalimat Pembuka Acara:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndPembuka" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Dengan memohon Ridho dan Rahmat Allah SWT,\nkami mengharap kehadiran Bapak/Saudara untuk\nmenghadiri acara Tahlil 1000 Hari meninggalnya Almarhum :" android:textSize="12sp" android:inputType="textMultiLine" android:minLines="2"/>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4. Nama Utama (Almarhum / Mempelai / Anak):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <TextView android:id="@+id/lblNama1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nama Utama (Almarhum / Mempelai / Anak):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndNamaUtama" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nur Hasim" android:textSize="14sp" android:textStyle="bold" android:inputType="textCapWords"/>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="5. Hari:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <!-- Kolom Split Agenda ke-2 (Muncul otomatis saat mode Split dipilih) -->
+                <LinearLayout
+                    android:id="@+id/boxSplitAgenda2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:background="#F1F6FF"
+                    android:padding="6dp"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone">
+
+                    <TextView android:id="@+id/lblSubAgenda2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keterangan Agenda Ke-2 (misal: Sekaligus Walimatul Khitan):" android:textSize="11sp" android:textStyle="bold" android:textColor="#0B5ED7"/>
+                    <EditText android:id="@+id/etUndSubAgenda2" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sekaligus Walimatul Khitan putra kami :" android:textSize="12sp"/>
+
+                    <TextView android:id="@+id/lblNama2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nama Agenda Ke-2 (Anak Khitan / Selapan / Tedhak Siten):" android:textSize="11sp" android:textStyle="bold" android:textColor="#0B5ED7"/>
+                    <EditText android:id="@+id/etUndNama2" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ananda Ahmad Fauzi" android:textSize="13sp" android:textStyle="bold" android:inputType="textCapWords"/>
+                </LinearLayout>
+
+                <!-- Kolom Split Agenda ke-3 (Khusus Template 3: Aqiqah + Selapan + Tedhak Siten) -->
+                <LinearLayout
+                    android:id="@+id/boxSplitAgenda3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:background="#FFF8E7"
+                    android:padding="6dp"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone">
+
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Agenda Ke-3 (misal: &amp; Tedhak Siten):" android:textSize="11sp" android:textStyle="bold" android:textColor="#996500"/>
+                    <EditText android:id="@+id/etUndAgenda3" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Serta Tedhak Siten : Ananda Siti Fatimah" android:textSize="12sp"/>
+                </LinearLayout>
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hari:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndHari" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Kamis malam Jum'at" android:textSize="13sp"/>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="6. Tanggal:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tanggal:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndTanggal" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="10 Desember 2026" android:textSize="13sp"/>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="7. Jam:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Jam:" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndJam" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="18.00 WIB (Ba'da Maghrib)" android:textSize="13sp"/>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="8. Tempat (Baris 1 &amp; Baris 2):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tempat (Baris 1 &amp; Baris 2):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndTempat1" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Kediaman Bpk. Joni Harianto" android:textSize="13sp"/>
                 <EditText android:id="@+id/etUndTempat2" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Dusun Krajan 2, RT07 / RW02 - Sumberpoh" android:textSize="13sp"/>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="9. Nama Keluarga Hormat Kami (Bawah):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nama Keluarga Hormat Kami (Bawah):" android:textSize="11sp" android:textStyle="bold" android:textColor="#212529" android:layout_marginTop="4dp"/>
                 <EditText android:id="@+id/etUndKeluargaBawah" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Bpk Joni Harianto" android:textSize="13sp" android:inputType="textCapWords"/>
 
             </LinearLayout>
