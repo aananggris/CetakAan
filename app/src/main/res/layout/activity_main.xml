@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+activity_main_xml = '''<?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -23,7 +23,7 @@
                 android:layout_width="34dp"
                 android:layout_height="34dp"
                 android:contentDescription="Logo Aisy Printing"
-                android:src="@android:drawable/sym_def_app_icon" />
+                android:src="@drawable/logo1" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -35,7 +35,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PHOTOLAB AISY PRINTING"
+                    android:text="Aisy Printing PRO"
                     android:textColor="#D4AF37"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -1055,11 +1055,12 @@
 
             <ImageView
                 android:id="@+id/ivSplashLogo"
-                android:layout_width="96dp"
-                android:layout_height="96dp"
+                android:layout_width="112dp"
+                android:layout_height="112dp"
                 android:alpha="0"
                 android:contentDescription="Splash Logo"
-                android:src="@android:drawable/sym_def_app_icon" />
+                android:scaleType="fitCenter"
+                android:src="@drawable/logo1" />
 
             <TextView
                 android:id="@+id/tvSplashTitle"
@@ -1067,11 +1068,26 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:alpha="0"
-                android:text="AISY PRINTING"
+                android:text="Aisy Printing PRO"
                 android:textColor="#D4AF37"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvSplashSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:alpha="0"
+                android:gravity="center"
+                android:text="Halo! Selamat datang dimeja kerja Aisy Digital Printing."
+                android:textColor="#CCCCCC"
+                android:textSize="12sp" />
         </LinearLayout>
     </FrameLayout>
 
 </FrameLayout>
+'''
+
+with open("notepad.txt", "w", encoding="utf-8") as f:
+    f.write(activity_main_xml)
