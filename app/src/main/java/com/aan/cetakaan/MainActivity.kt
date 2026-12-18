@@ -1,11 +1,10 @@
-package com.aan.cetakaan
+main_activity_kt = '''package com.aan.cetakaan
 
-import android.Manifest
-import android.animation.AnimatorSet
-import android.animation.ObjectAnimator
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -15,263 +14,54 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
-import android.util.TypedValue
-import android.view.GestureDetector
+import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.segmentation.Segmentation
-import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.io.InputStream
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-
-class ZoomableImageView @JvmOverloads constructor(
-    context: Context,
-    attrs: android.util.AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : androidx.appcompat.widget.AppCompatImageView(context, attrs, defStyleAttr) {
-
-    private val viewMatrix = Matrix()
-    private val savedMatrix = Matrix()
-    private var mode = NONE
-    private val startPt = PointF()
-    private val midPt = PointF()
-    private var oldDist = 1f
-    private var currentScale = 1f
-    private val minScale = 1f
-    private val maxScale = 5f
-    private var initialized = false
-
-    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            val factor = detector.scaleFactor
-            val targetScale = (currentScale * factor).coerceIn(minScale, maxScale)
-            val actualFactor = targetScale / currentScale
-            currentScale = targetScale
-            viewMatrix.postScale(actualFactor, actualFactor, detector.focusX, detector.focusY)
-            fixTranslation()
-            imageMatrix = viewMatrix
-            return true
-        }
-    })
-
-    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDoubleTap(e: MotionEvent): Boolean {
-            resetZoom()
-            return true
-        }
-    })
-
-    init {
-        scaleType = ScaleType.MATRIX
-        setOnTouchListener { _, event ->
-            gestureDetector.onTouchEvent(event)
-            scaleDetector.onTouchEvent(event)
-
-            when (event.action and MotionEvent.ACTION_MASK) {
-                MotionEvent.ACTION_DOWN -> {
-                    savedMatrix.set(viewMatrix)
-                    startPt.set(event.x, event.y)
-                    mode = if (currentScale > 1.01f) DRAG else NONE
-                }
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    oldDist = spacing(event)
-                    if (oldDist > 10f) {
-                        savedMatrix.set(viewMatrix)
-                        midPoint(midPt, event)
-                        mode = ZOOM
-                    }
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (mode == DRAG && currentScale > 1.01f) {
-                        viewMatrix.set(savedMatrix)
-                        val dx = event.x - startPt.x
-                        val dy = event.y - startPt.y
-                        viewMatrix.postTranslate(dx, dy)
-                        fixTranslation()
-                        imageMatrix = viewMatrix
-                    } else if (mode == ZOOM && event.pointerCount >= 2) {
-                        val newDist = spacing(event)
-                        if (newDist > 10f) {
-                            viewMatrix.set(savedMatrix)
-                            val scaleFactor = newDist / oldDist
-                            val targetScale = (currentScale * scaleFactor).coerceIn(minScale, maxScale)
-                            val actualFactor = targetScale / currentScale
-                            currentScale = targetScale
-                            viewMatrix.postScale(actualFactor, actualFactor, midPt.x, midPt.y)
-                            fixTranslation()
-                            imageMatrix = viewMatrix
-                        }
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> mode = NONE
-            }
-            true
-        }
-    }
-
-    override fun setImageBitmap(bm: Bitmap?) {
-        super.setImageBitmap(bm)
-        post { fitToView() }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) fitToView()
-    }
-
-    fun resetZoom() {
-        fitToView()
-    }
-
-    private fun fitToView() {
-        val d = drawable ?: return
-        val viewW = width.toFloat()
-        val viewH = height.toFloat()
-        val imgW = d.intrinsicWidth.toFloat()
-        val imgH = d.intrinsicHeight.toFloat()
-        if (viewW <= 0f || viewH <= 0f || imgW <= 0f || imgH <= 0f) return
-
-        val scale = min(viewW / imgW, viewH / imgH)
-        val dx = (viewW - imgW * scale) * 0.5f
-        val dy = (viewH - imgH * scale) * 0.5f
-
-        viewMatrix.reset()
-        viewMatrix.postScale(scale, scale)
-        viewMatrix.postTranslate(dx, dy)
-        currentScale = 1f
-        initialized = true
-        imageMatrix = viewMatrix
-    }
-
-    private fun fixTranslation() {
-        val d = drawable ?: return
-        val viewW = width.toFloat()
-        val viewH = height.toFloat()
-        val imgW = d.intrinsicWidth.toFloat()
-        val imgH = d.intrinsicHeight.toFloat()
-        if (viewW <= 0f || viewH <= 0f || imgW <= 0f || imgH <= 0f) return
-
-        val baseScale = min(viewW / imgW, viewH / imgH)
-        val totalScale = baseScale * currentScale
-        val scaledW = imgW * totalScale
-        val scaledH = imgH * totalScale
-
-        val vals = FloatArray(9)
-        viewMatrix.getValues(vals)
-        var transX = vals[Matrix.MTRANS_X]
-        var transY = vals[Matrix.MTRANS_Y]
-
-        transX = if (scaledW <= viewW) (viewW - scaledW) * 0.5f else transX.coerceIn(viewW - scaledW, 0f)
-        transY = if (scaledH <= viewH) (viewH - scaledH) * 0.5f else transY.coerceIn(viewH - scaledH, 0f)
-
-        vals[Matrix.MTRANS_X] = transX
-        vals[Matrix.MTRANS_Y] = transY
-        viewMatrix.setValues(vals)
-    }
-
-    private fun spacing(event: MotionEvent): Float {
-        if (event.pointerCount < 2) return 0f
-        val x = event.getX(0) - event.getX(1)
-        val y = event.getY(0) - event.getY(1)
-        return kotlin.math.sqrt((x * x + y * y).toDouble()).toFloat()
-    }
-
-    private fun midPoint(point: PointF, event: MotionEvent) {
-        if (event.pointerCount < 2) return
-        val x = event.getX(0) + event.getX(1)
-        val y = event.getY(0) + event.getY(1)
-        point.set(x / 2f, y / 2f)
-    }
-
-    companion object {
-        private const val NONE = 0
-        private const val DRAG = 1
-        private const val ZOOM = 2
-    }
-}
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
-    enum class PhotoSizeType(val widthCm: Float, val heightCm: Float, val label: String) {
-        SIZE_2X3(2.0f, 3.0f, "2x3"),
-        SIZE_3X4(3.0f, 4.0f, "3x4"),
-        SIZE_4X6(4.0f, 6.0f, "4x6")
-    }
+    private enum class ActiveTab { PHOTO, UNDANGAN, SCAN, POLAROID }
+    private var currentTab = ActiveTab.PHOTO
 
-    enum class BgMode {
-        ORIGINAL, RED, BLUE
-    }
-
-    enum class ScanFilterType(val label: String) {
-        ORIGINAL("Asli Warna"),
-        BW_DOC("Hitam Putih"),
-        GRAY_DOC("Abu Dokumen"),
-        BRIGHT_DOC("Terang Jelas")
-    }
-
-    enum class ScanFitMode(val label: String) {
-        FIT_CENTER("Pas Kertas"),
-        FILL_CROP("Penuh Kertas")
-    }
-
-    data class PhotoItem(
-        val id: Long,
-        val originalBitmap: Bitmap,
-        var segmentedForeground: Bitmap? = null,
-        var sizeType: PhotoSizeType = PhotoSizeType.SIZE_3X4,
-        var bgMode: BgMode = BgMode.ORIGINAL,
-        var xRatio: Float = 0.08f,
-        var yRatio: Float = 0.06f,
-        var brightness: Int = 0,
-        var contrast: Int = 0,
-        var saturation: Int = 100
-    )
-
-    data class ScanPageItem(
-        val id: Long,
-        var sourceBitmap: Bitmap,
-        var filterType: ScanFilterType = ScanFilterType.ORIGINAL,
-        var fitMode: ScanFitMode = ScanFitMode.FIT_CENTER,
-        var paperSize: String = "A4"
-    )
-
-    private lateinit var btnTabPhoto: Button
-    private lateinit var btnTabUndangan: Button
-    private lateinit var btnTabScan: Button
-    private lateinit var layoutTabPhoto: LinearLayout
-    private lateinit var layoutTabUndangan: LinearLayout
-    private lateinit var layoutTabScan: LinearLayout
-
-    // Splash Intro Overlay (2 detik)
+    // --- SPLASH OVERLAY ---
     private lateinit var splashOverlay: FrameLayout
     private lateinit var ivSplashLogo: ImageView
     private lateinit var tvSplashTitle: TextView
     private lateinit var tvSplashSubtitle: TextView
 
-    // Tab 1: Pas Foto A4
+    // --- HEADER & NAVIGASI TAB ---
+    private lateinit var btnTabPhoto: Button
+    private lateinit var btnTabUndangan: Button
+    private lateinit var btnTabScan: Button
+    private lateinit var btnTabPolaroid: Button
+
+    private lateinit var layoutTabPhoto: LinearLayout
+    private lateinit var layoutTabUndangan: LinearLayout
+    private lateinit var layoutTabScan: LinearLayout
+    private lateinit var layoutTabPolaroid: LinearLayout
+
+    // --- TAB 1: PAS FOTO (A4) ---
     private lateinit var canvasContainer: FrameLayout
     private lateinit var a4Paper: FrameLayout
     private lateinit var rgSize: RadioGroup
@@ -293,7 +83,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbCutGuide: CheckBox
     private lateinit var btnPrint: Button
 
-    // Tab 2: Undangan F4 2-in-1
+    private data class PhotoSlot(
+        val id: Int,
+        val view: PhotoItemView,
+        val originalBitmap: Bitmap,
+        var currentBitmap: Bitmap,
+        var sizeCm: Pair<Float, Float>,
+        var bgColorHex: String? = null,
+        var brightness: Float = 0f,
+        var contrast: Float = 1f,
+        var saturation: Float = 1f
+    )
+
+    private val photoSlots = mutableListOf<PhotoSlot>()
+    private var selectedPhotoSlot: PhotoSlot? = null
+    private var photoIdCounter = 1
+    private var isUpdatingPhotoSliders = false
+
+    // --- TAB 2: UNDANGAN F4 LANDSCAPE 2-IN-1 ---
     private lateinit var ivPreviewUndangan: ZoomableImageView
     private lateinit var btnSaveProjectUndangan: Button
     private lateinit var btnOpenProjectUndangan: Button
@@ -301,8 +108,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spinnerTemplateBingkai: Spinner
     private lateinit var spinnerKategoriUndangan: Spinner
     private lateinit var boxKeluargaAtas: LinearLayout
-    private lateinit var etUndKeluargaAtas: EditText
     private lateinit var boxJudulAcara: LinearLayout
+    private lateinit var etUndKeluargaAtas: EditText
     private lateinit var etUndJudulAcara: EditText
     private lateinit var cbNoSumbangan: CheckBox
     private lateinit var etUndPembuka: EditText
@@ -322,13 +129,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etUndTempat2: EditText
     private lateinit var etUndKeluargaBawah: EditText
     private lateinit var btnPrintUndangan: Button
+
     private var customFrameBitmap: Bitmap? = null
     private var isUpdatingUndanganFields = false
 
-    // Tab 3: Scan Dokumen & Editor PDF
+    // --- TAB 3: SCAN DOKUMEN ML KIT & EDITOR PDF ---
     private lateinit var btnPrevScanPage: Button
-    private lateinit var btnNextScanPage: Button
     private lateinit var tvScanPageIndicator: TextView
+    private lateinit var btnNextScanPage: Button
     private lateinit var ivPreviewScan: ZoomableImageView
     private lateinit var btnStartMlKitScan: Button
     private lateinit var btnImportScanGallery: Button
@@ -346,98 +154,147 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSplitPdfScan: Button
     private lateinit var btnPrintScanDoc: Button
 
-    private val photoItems = mutableListOf<PhotoItem>()
-    private var selectedPhotoId: Long? = null
-    private var nextPhotoId = 1L
-    private var isUpdatingControls = false
+    private data class ScanPage(
+        val id: Int,
+        val sourceBitmap: Bitmap,
+        var rotationDeg: Int = 0,
+        var filterMode: Int = 0
+    )
 
-    private val scanPages = mutableListOf<ScanPageItem>()
+    private val scanPages = mutableListOf<ScanPage>()
     private var currentScanIndex = -1
-    private var nextScanId = 1L
-    private var isUpdatingScanControls = false
+    private var scanIdCounter = 1
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var splashRunnable: Runnable? = null
+    // --- TAB 4: POLAROID 30x45 CM (25 SLOT 6x9 CM, FOTO 5x7 CM) ---
+    private lateinit var polaroidCanvasContainer: FrameLayout
+    private lateinit var polaroidSheet30x45: FrameLayout
+    private lateinit var btnPick25Polaroid: Button
+    private lateinit var tvPolaroidSelectedSlot: TextView
+    private lateinit var btnPolaroidRotateLeft: Button
+    private lateinit var btnPolaroidRotateRight: Button
+    private lateinit var btnPolaroidCropDialog: Button
+    private lateinit var btnPolaroidResetCrop: Button
+    private lateinit var btnPolaroidClearSlot: Button
+    private lateinit var spinnerPolaroidFilter: Spinner
+    private lateinit var seekPolaroidBrightness: SeekBar
+    private lateinit var tvPolaroidBrightnessVal: TextView
+    private lateinit var seekPolaroidContrast: SeekBar
+    private lateinit var tvPolaroidContrastVal: TextView
+    private lateinit var spinnerPolaroidDpi: Spinner
+    private lateinit var btnPrintPolaroidPdf: Button
 
-    private val selfSegmenter by lazy {
-        val options = SelfieSegmenterOptions.Builder()
-            .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
-            .build()
-        Segmentation.getClient(options)
-    }
+    private data class PolaroidSlotData(
+        val index: Int,
+        var originalBitmap: Bitmap? = null,
+        var rotationDeg: Int = 0,
+        var filterMode: Int = 0,
+        var brightness: Float = 0f,
+        var contrast: Float = 1f,
+        var zoom: Float = 1f,
+        var panX: Float = 0f,
+        var panY: Float = 0f,
+        var slotView: FrameLayout? = null,
+        var photoView: ImageView? = null
+    )
 
-    private var cameraTempUri: Uri? = null
+    private val polaroidSlots = MutableList(25) { PolaroidSlotData(it) }
+    private var selectedPolaroidIndex = 0
+    private var isUpdatingPolaroidControls = false
 
+    // --- ACTIVITY LAUNCHERS ---
     private val pickPhotoLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val uri = result.data?.data ?: return@registerForActivityResult
-            handleSelectedPhotoUri(uri)
-        }
-    }
-
-    private val takeCameraPhotoLauncher = registerForActivityResult(
-        ActivityResultContracts.TakePicture()
-    ) { success ->
-        if (success) {
-            val uri = cameraTempUri ?: return@registerForActivityResult
-            handleSelectedPhotoUri(uri)
-        }
-    }
-
-    private val requestCameraPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) launchCameraCapture()
-        else Toast.makeText(this, "Izin kamera ditolak", Toast.LENGTH_SHORT).show()
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { addPhotoFromUri(it) }
     }
 
     private val pickCustomFrameLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            val bmp = decodeSampledBitmap(uri, 1600, 2200)
+    ) { uri: Uri? ->
+        uri?.let {
+            val bmp = decodeBitmapFromUri(it, 2000)
             if (bmp != null) {
                 customFrameBitmap = bmp
-                if (spinnerTemplateBingkai.selectedItemPosition != 2) {
-                    spinnerTemplateBingkai.setSelection(2)
-                } else {
-                    renderUndanganPreview()
-                }
+                spinnerTemplateBingkai.setSelection(3)
+                updateUndanganPreview()
                 Toast.makeText(this, "Bingkai kustom dimuat", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Gagal memuat gambar bingkai", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val mlKitScannerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+            val pages = scanResult?.pages
+            if (!pages.isNullOrEmpty()) {
+                var added = 0
+                for (page in pages) {
+                    val bmp = decodeBitmapFromUri(page.imageUri, 2400)
+                    if (bmp != null) {
+                        scanPages.add(ScanPage(scanIdCounter++, bmp))
+                        added++
+                    }
+                }
+                if (added > 0) {
+                    currentScanIndex = scanPages.size - 1
+                    refreshScanPreview()
+                    Toast.makeText(this, "$added halaman hasil scan ditambahkan", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     private val pickScanGalleryLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
+    ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             var added = 0
             for (uri in uris) {
-                val bmp = decodeSampledBitmap(uri, 1600, 2200)
+                val bmp = decodeBitmapFromUri(uri, 2400)
                 if (bmp != null) {
-                    val paper = if (spinnerScanPaperSize.selectedItemPosition == 1) "F4" else "A4"
-                    scanPages.add(ScanPageItem(nextScanId++, bmp, paperSize = paper))
+                    scanPages.add(ScanPage(scanIdCounter++, bmp))
                     added++
                 }
             }
             if (added > 0) {
                 currentScanIndex = scanPages.size - 1
-                updateScanUi()
-                Toast.makeText(this, "$added halaman ditambahkan dari galeri", Toast.LENGTH_SHORT).show()
+                refreshScanPreview()
+                Toast.makeText(this, "$added gambar masuk ke editor PDF", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private val pickPdfForScanLauncher = registerForActivityResult(
+    private val pickPdfToScanLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            importPdfPages(uri)
+    ) { uri: Uri? ->
+        uri?.let { importPdfPages(it) }
+    }
+
+    private val pick25PolaroidLauncher = registerForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            var targetIdx = selectedPolaroidIndex
+            var filled = 0
+            for (uri in uris) {
+                if (targetIdx >= 25) break
+                val bmp = decodeBitmapFromUri(uri, 1800)
+                if (bmp != null) {
+                    val slot = polaroidSlots[targetIdx]
+                    slot.originalBitmap = bmp
+                    slot.rotationDeg = 0
+                    slot.zoom = 1f
+                    slot.panX = 0f
+                    slot.panY = 0f
+                    filled++
+                }
+                targetIdx++
+            }
+            selectPolaroidSlot(min(selectedPolaroidIndex, 24))
+            renderPolaroidSheetCanvas()
+            Toast.makeText(this, "$filled foto dimuat ke lembar Polaroid 30x45 cm", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -445,29 +302,25 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        initViews()
-        setupSplashIntro()
-        setupTabs()
+        ensureStorageDirectories()
+        bindViews()
+        setupSpinners()
+        setupTabNavigation()
         setupPhotoTab()
         setupUndanganTab()
         setupScanTab()
-
-        a4Paper.post {
-            updateA4PaperDimensions()
-            renderA4Canvas()
-        }
-        ivPreviewUndangan.post {
-            renderUndanganPreview()
-        }
-        updateScanUi()
+        setupPolaroidTab()
+        runSplashAnimation()
     }
 
-    override fun onDestroy() {
-        splashRunnable?.let { mainHandler.removeCallbacks(it) }
-        super.onDestroy()
+    private fun ensureStorageDirectories() {
+        val base = File(getExternalFilesDir(null), "AisyPrinting")
+        listOf("projects", "pdfs", "pngs", "photos", "invitations", "scans").forEach {
+            File(base, it).mkdirs()
+        }
     }
 
-    private fun initViews() {
+    private fun bindViews() {
         splashOverlay = findViewById(R.id.splashOverlay)
         ivSplashLogo = findViewById(R.id.ivSplashLogo)
         tvSplashTitle = findViewById(R.id.tvSplashTitle)
@@ -476,11 +329,14 @@ class MainActivity : AppCompatActivity() {
         btnTabPhoto = findViewById(R.id.btnTabPhoto)
         btnTabUndangan = findViewById(R.id.btnTabUndangan)
         btnTabScan = findViewById(R.id.btnTabScan)
+        btnTabPolaroid = findViewById(R.id.btnTabPolaroid)
+
         layoutTabPhoto = findViewById(R.id.layoutTabPhoto)
         layoutTabUndangan = findViewById(R.id.layoutTabUndangan)
         layoutTabScan = findViewById(R.id.layoutTabScan)
+        layoutTabPolaroid = findViewById(R.id.layoutTabPolaroid)
 
-        // Pas Foto
+        // Tab 1
         canvasContainer = findViewById(R.id.canvasContainer)
         a4Paper = findViewById(R.id.a4Paper)
         rgSize = findViewById(R.id.rgSize)
@@ -502,7 +358,7 @@ class MainActivity : AppCompatActivity() {
         cbCutGuide = findViewById(R.id.cbCutGuide)
         btnPrint = findViewById(R.id.btnPrint)
 
-        // Undangan
+        // Tab 2
         ivPreviewUndangan = findViewById(R.id.ivPreviewUndangan)
         btnSaveProjectUndangan = findViewById(R.id.btnSaveProjectUndangan)
         btnOpenProjectUndangan = findViewById(R.id.btnOpenProjectUndangan)
@@ -510,8 +366,8 @@ class MainActivity : AppCompatActivity() {
         spinnerTemplateBingkai = findViewById(R.id.spinnerTemplateBingkai)
         spinnerKategoriUndangan = findViewById(R.id.spinnerKategoriUndangan)
         boxKeluargaAtas = findViewById(R.id.boxKeluargaAtas)
-        etUndKeluargaAtas = findViewById(R.id.etUndKeluargaAtas)
         boxJudulAcara = findViewById(R.id.boxJudulAcara)
+        etUndKeluargaAtas = findViewById(R.id.etUndKeluargaAtas)
         etUndJudulAcara = findViewById(R.id.etUndJudulAcara)
         cbNoSumbangan = findViewById(R.id.cbNoSumbangan)
         etUndPembuka = findViewById(R.id.etUndPembuka)
@@ -532,10 +388,10 @@ class MainActivity : AppCompatActivity() {
         etUndKeluargaBawah = findViewById(R.id.etUndKeluargaBawah)
         btnPrintUndangan = findViewById(R.id.btnPrintUndangan)
 
-        // Scan & PDF
+        // Tab 3
         btnPrevScanPage = findViewById(R.id.btnPrevScanPage)
-        btnNextScanPage = findViewById(R.id.btnNextScanPage)
         tvScanPageIndicator = findViewById(R.id.tvScanPageIndicator)
+        btnNextScanPage = findViewById(R.id.btnNextScanPage)
         ivPreviewScan = findViewById(R.id.ivPreviewScan)
         btnStartMlKitScan = findViewById(R.id.btnStartMlKitScan)
         btnImportScanGallery = findViewById(R.id.btnImportScanGallery)
@@ -552,1355 +408,1069 @@ class MainActivity : AppCompatActivity() {
         btnDeleteScanPage = findViewById(R.id.btnDeleteScanPage)
         btnSplitPdfScan = findViewById(R.id.btnSplitPdfScan)
         btnPrintScanDoc = findViewById(R.id.btnPrintScanDoc)
+
+        // Tab 4
+        polaroidCanvasContainer = findViewById(R.id.polaroidCanvasContainer)
+        polaroidSheet30x45 = findViewById(R.id.polaroidSheet30x45)
+        btnPick25Polaroid = findViewById(R.id.btnPick25Polaroid)
+        tvPolaroidSelectedSlot = findViewById(R.id.tvPolaroidSelectedSlot)
+        btnPolaroidRotateLeft = findViewById(R.id.btnPolaroidRotateLeft)
+        btnPolaroidRotateRight = findViewById(R.id.btnPolaroidRotateRight)
+        btnPolaroidCropDialog = findViewById(R.id.btnPolaroidCropDialog)
+        btnPolaroidResetCrop = findViewById(R.id.btnPolaroidResetCrop)
+        btnPolaroidClearSlot = findViewById(R.id.btnPolaroidClearSlot)
+        spinnerPolaroidFilter = findViewById(R.id.spinnerPolaroidFilter)
+        seekPolaroidBrightness = findViewById(R.id.seekPolaroidBrightness)
+        tvPolaroidBrightnessVal = findViewById(R.id.tvPolaroidBrightnessVal)
+        seekPolaroidContrast = findViewById(R.id.seekPolaroidContrast)
+        tvPolaroidContrastVal = findViewById(R.id.tvPolaroidContrastVal)
+        spinnerPolaroidDpi = findViewById(R.id.spinnerPolaroidDpi)
+        btnPrintPolaroidPdf = findViewById(R.id.btnPrintPolaroidPdf)
     }
 
-    private fun setupSplashIntro() {
-        splashOverlay.visibility = View.VISIBLE
-        splashOverlay.alpha = 1f
-        ivSplashLogo.alpha = 0f
-        tvSplashTitle.alpha = 0f
-        tvSplashSubtitle.alpha = 0f
-
-        ivSplashLogo.scaleX = 0.85f
-        ivSplashLogo.scaleY = 0.85f
-
-        val logoAlpha = ObjectAnimator.ofFloat(ivSplashLogo, View.ALPHA, 0f, 1f).apply {
-            duration = 350L
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val logoScaleX = ObjectAnimator.ofFloat(ivSplashLogo, View.SCALE_X, 0.85f, 1f).apply {
-            duration = 350L
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val logoScaleY = ObjectAnimator.ofFloat(ivSplashLogo, View.SCALE_Y, 0.85f, 1f).apply {
-            duration = 350L
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val titleAlpha = ObjectAnimator.ofFloat(tvSplashTitle, View.ALPHA, 0f, 1f).apply {
-            duration = 300L
-            startDelay = 120L
-        }
-        val subAlpha = ObjectAnimator.ofFloat(tvSplashSubtitle, View.ALPHA, 0f, 1f).apply {
-            duration = 300L
-            startDelay = 200L
-        }
-
-        AnimatorSet().apply {
-            playTogether(logoAlpha, logoScaleX, logoScaleY, titleAlpha, subAlpha)
-            start()
-        }
-
-        val runnable = Runnable {
-            splashOverlay.animate()
-                .alpha(0f)
-                .setDuration(250L)
-                .withEndAction {
-                    splashOverlay.visibility = View.GONE
+    private fun setupSpinners() {
+        fun bindSpinner(spinner: Spinner, items: List<String>) {
+            val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = super.getView(position, convertView, parent) as TextView
+                    v.setTextColor(Color.WHITE)
+                    v.textSize = 11f
+                    return v
                 }
-                .start()
+                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = super.getDropDownView(position, convertView, parent) as TextView
+                    v.setBackgroundColor(Color.parseColor("#1E222B"))
+                    v.setTextColor(Color.WHITE)
+                    v.textSize = 12f
+                    return v
+                }
+            }
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            spinner.adapter = adapter
         }
-        splashRunnable = runnable
-        mainHandler.postDelayed(runnable, 2000L)
+
+        bindSpinner(spinnerDpi, listOf("300 DPI", "450 DPI", "600 DPI"))
+        bindSpinner(spinnerTemplateBingkai, listOf("Bingkai 1 (Emas)", "Bingkai 2 (Hijau)", "Bingkai 3 (Klasik)", "Bingkai Kustom"))
+        bindSpinner(
+            spinnerKategoriUndangan,
+            listOf(
+                "Tahlil / Haul",
+                "Walimatul Ursy",
+                "Khitanan",
+                "Aqiqah",
+                "Selapan / Tedhak Siten",
+                "Maulid Nabi"
+            )
+        )
+        bindSpinner(spinnerScanPaperSize, listOf("A4 (21x29.7)", "F4 (21x33)"))
+        bindSpinner(spinnerScanFilter, listOf("Warna Asli", "Dokumen Tajam", "Grayscale", "Hitam Putih"))
+        bindSpinner(spinnerScanFitMode, listOf("Fit Halaman", "Isi Penuh"))
+        bindSpinner(spinnerPolaroidFilter, listOf("Normal", "Warm Vintage", "BW Klasik", "Vivid"))
+        bindSpinner(spinnerPolaroidDpi, listOf("300 DPI", "450 DPI", "600 DPI"))
     }
 
-    private fun setupTabs() {
-        btnTabPhoto.setOnClickListener { switchTab(0) }
-        btnTabUndangan.setOnClickListener { switchTab(1) }
-        btnTabScan.setOnClickListener { switchTab(2) }
+    private fun setupTabNavigation() {
+        btnTabPhoto.setOnClickListener { switchTab(ActiveTab.PHOTO) }
+        btnTabUndangan.setOnClickListener { switchTab(ActiveTab.UNDANGAN) }
+        btnTabScan.setOnClickListener { switchTab(ActiveTab.SCAN) }
+        btnTabPolaroid.setOnClickListener { switchTab(ActiveTab.POLAROID) }
     }
 
-    private fun switchTab(tabIndex: Int) {
-        layoutTabPhoto.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
-        layoutTabUndangan.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
-        layoutTabScan.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
+    private fun switchTab(tab: ActiveTab) {
+        currentTab = tab
+        layoutTabPhoto.visibility = if (tab == ActiveTab.PHOTO) View.VISIBLE else View.GONE
+        layoutTabUndangan.visibility = if (tab == ActiveTab.UNDANGAN) View.VISIBLE else View.GONE
+        layoutTabScan.visibility = if (tab == ActiveTab.SCAN) View.VISIBLE else View.GONE
+        layoutTabPolaroid.visibility = if (tab == ActiveTab.POLAROID) View.VISIBLE else View.GONE
 
-        btnTabPhoto.setBackgroundResource(if (tabIndex == 0) R.drawable.bg_btn_gold else R.drawable.bg_btn_outline_dark)
-        btnTabPhoto.setTextColor(Color.parseColor(if (tabIndex == 0) "#111111" else "#E9ECEF"))
-
-        btnTabUndangan.setBackgroundResource(if (tabIndex == 1) R.drawable.bg_btn_gold else R.drawable.bg_btn_outline_dark)
-        btnTabUndangan.setTextColor(Color.parseColor(if (tabIndex == 1) "#111111" else "#E9ECEF"))
-
-        btnTabScan.setBackgroundResource(if (tabIndex == 2) R.drawable.bg_btn_gold else R.drawable.bg_btn_outline_dark)
-        btnTabScan.setTextColor(Color.parseColor(if (tabIndex == 2) "#111111" else "#E9ECEF"))
-
-        if (tabIndex == 0) {
-            a4Paper.post {
-                updateA4PaperDimensions()
-                renderA4Canvas()
+        val tabs = listOf(
+            ActiveTab.PHOTO to btnTabPhoto,
+            ActiveTab.UNDANGAN to btnTabUndangan,
+            ActiveTab.SCAN to btnTabScan,
+            ActiveTab.POLAROID to btnTabPolaroid
+        )
+        for ((t, btn) in tabs) {
+            if (t == tab) {
+                btn.setBackgroundResource(R.drawable.bg_btn_gold)
+                btn.setTextColor(Color.parseColor("#111111"))
+            } else {
+                btn.setBackgroundResource(R.drawable.bg_btn_outline_dark)
+                btn.setTextColor(Color.parseColor("#E9ECEF"))
             }
-        } else if (tabIndex == 1) {
-            ivPreviewUndangan.post {
-                renderUndanganPreview()
-            }
-        } else if (tabIndex == 2) {
-            updateScanUi()
         }
+
+        if (tab == ActiveTab.UNDANGAN) updateUndanganPreview()
+        if (tab == ActiveTab.SCAN) refreshScanPreview()
+        if (tab == ActiveTab.POLAROID) renderPolaroidSheetCanvas()
+    }
+
+    private fun runSplashAnimation() {
+        splashOverlay.visibility = View.VISIBLE
+        ivSplashLogo.animate().alpha(1f).setDuration(550).start()
+        tvSplashTitle.animate().alpha(1f).setStartDelay(180).setDuration(550).start()
+        tvSplashSubtitle.animate().alpha(1f).setStartDelay(320).setDuration(550).start()
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            splashOverlay.animate().alpha(0f).setDuration(450).withEndAction {
+                splashOverlay.visibility = View.GONE
+                splashOverlay.alpha = 1f
+            }.start()
+        }, 1700)
     }
 
     // =====================================================================
     // TAB 1: PAS FOTO A4
     // =====================================================================
     private fun setupPhotoTab() {
-        val dpiOptions = listOf("300 DPI", "600 DPI", "150 DPI")
-        val dpiAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, dpiOptions).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinnerDpi.adapter = dpiAdapter
-        spinnerDpi.setSelection(0)
+        btnAddPhoto.setOnClickListener { pickPhotoLauncher.launch("image/*") }
 
-        rgSize.setOnCheckedChangeListener { _, checkedId ->
-            if (isUpdatingControls) return@setOnCheckedChangeListener
-            val item = getSelectedPhoto() ?: return@setOnCheckedChangeListener
-            item.sizeType = when (checkedId) {
-                R.id.rb2x3 -> PhotoSizeType.SIZE_2X3
-                R.id.rb4x6 -> PhotoSizeType.SIZE_4X6
-                else -> PhotoSizeType.SIZE_3X4
-            }
-            renderA4Canvas()
+        rgSize.setOnCheckedChangeListener { _, _ ->
+            val slot = selectedPhotoSlot ?: return@setOnCheckedChangeListener
+            slot.sizeCm = getSelectedPhotoSizeCm()
+            layoutPhotoSlotsOnA4()
         }
 
-        btnAddPhoto.setOnClickListener { showPhotoSourceDialog() }
-        btnBgRed.setOnClickListener { applyBgModeToSelected(BgMode.RED) }
-        btnBgBlue.setOnClickListener { applyBgModeToSelected(BgMode.BLUE) }
-        btnBgReset.setOnClickListener { applyBgModeToSelected(BgMode.ORIGINAL) }
+        btnBgRed.setOnClickListener { applyPhotoBg("#DB1514") }
+        btnBgBlue.setOnClickListener { applyPhotoBg("#0B5ED7") }
+        btnBgReset.setOnClickListener { applyPhotoBg(null) }
 
         btnDuplicate.setOnClickListener {
-            val current = getSelectedPhoto()
-            if (current == null) {
-                Toast.makeText(this, "Pilih foto dulu di kanvas", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val copy = PhotoItem(
-                id = nextPhotoId++,
-                originalBitmap = current.originalBitmap,
-                segmentedForeground = current.segmentedForeground,
-                sizeType = current.sizeType,
-                bgMode = current.bgMode,
-                xRatio = (current.xRatio + 0.05f).coerceAtMost(0.8f),
-                yRatio = (current.yRatio + 0.05f).coerceAtMost(0.8f),
-                brightness = current.brightness,
-                contrast = current.contrast,
-                saturation = current.saturation
-            )
-            photoItems.add(copy)
-            selectedPhotoId = copy.id
-            syncControlsWithSelectedPhoto()
-            renderA4Canvas()
+            val slot = selectedPhotoSlot ?: return@setOnCheckedChangeListener
+            addPhotoSlot(slot.originalBitmap, slot.sizeCm, slot.bgColorHex)
         }
 
         btnAutoGrid.setOnClickListener {
-            if (photoItems.isEmpty()) {
-                Toast.makeText(this, "Tambahkan minimal 1 foto dulu", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            autoArrangeGrid()
-            renderA4Canvas()
+            if (photoSlots.isEmpty()) return@setOnClickListener
+            layoutPhotoSlotsOnA4(forceGrid = true)
+            Toast.makeText(this, "Tata letak grid otomatis diterapkan", Toast.LENGTH_SHORT).show()
         }
 
         btnDelete.setOnClickListener {
-            val current = getSelectedPhoto()
-            if (current == null) {
-                Toast.makeText(this, "Tidak ada foto terpilih", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            photoItems.removeAll { it.id == current.id }
-            selectedPhotoId = photoItems.lastOrNull()?.id
-            syncControlsWithSelectedPhoto()
-            renderA4Canvas()
+            val slot = selectedPhotoSlot ?: return@setOnClickListener
+            a4Paper.removeView(slot.view)
+            photoSlots.remove(slot)
+            selectedPhotoSlot = photoSlots.lastOrNull()
+            layoutPhotoSlotsOnA4()
         }
 
-        seekBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        val sliderListener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val value = progress - 100
-                tvBrightnessVal.text = value.toString()
-                if (isUpdatingControls || !fromUser) return
-                getSelectedPhoto()?.brightness = value
-                renderA4Canvas()
+                if (isUpdatingPhotoSliders) return
+                val slot = selectedPhotoSlot ?: return
+                slot.brightness = (seekBrightness.progress - 100) * 2.55f
+                slot.contrast = 0.5f + (seekContrast.progress / 50f)
+                slot.saturation = seekSaturation.progress / 100f
+                tvBrightnessVal.text = (seekBrightness.progress - 100).toString()
+                applyColorMatrixToView(slot.view, slot.brightness, slot.contrast, slot.saturation)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        }
+        seekBrightness.setOnSeekBarChangeListener(sliderListener)
+        seekContrast.setOnSeekBarChangeListener(sliderListener)
+        seekSaturation.setOnSeekBarChangeListener(sliderListener)
 
-        seekContrast.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (isUpdatingControls || !fromUser) return
-                getSelectedPhoto()?.contrast = progress - 50
-                renderA4Canvas()
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-
-        seekSaturation.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (isUpdatingControls || !fromUser) return
-                getSelectedPhoto()?.saturation = progress
-                renderA4Canvas()
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-
-        cbCutGuide.setOnCheckedChangeListener { _, _ -> renderA4Canvas() }
-        btnPrint.setOnClickListener { exportAndPrintA4() }
+        btnPrint.setOnClickListener { exportA4PhotoPdf() }
     }
 
-    private fun showPhotoSourceDialog() {
-        val options = arrayOf("Ambil dari Galeri", "Ambil Foto Kamera")
-        AlertDialog.Builder(this)
-            .setTitle("Tambah Pas Foto")
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-                    pickPhotoLauncher.launch(intent)
-                } else {
-                    checkCameraPermissionAndOpen()
-                }
-            }
-            .show()
+    private fun getSelectedPhotoSizeCm(): Pair<Float, Float> = when {
+        rb2x3.isChecked -> 2f to 3f
+        rb4x6.isChecked -> 4f to 6f
+        else -> 3f to 4f
     }
 
-    private fun checkCameraPermissionAndOpen() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchCameraCapture()
+    private fun addPhotoFromUri(uri: Uri) {
+        val bmp = decodeBitmapFromUri(uri, 1600) ?: return
+        addPhotoSlot(bmp, getSelectedPhotoSizeCm(), null)
+    }
+
+    private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: String?) {
+        val itemView = PhotoItemView(this)
+        itemView.setImageBitmap(bitmap)
+        val slot = PhotoSlot(
+            id = photoIdCounter++,
+            view = itemView,
+            originalBitmap = bitmap,
+            currentBitmap = bitmap,
+            sizeCm = sizeCm,
+            bgColorHex = bgHex
+        )
+        itemView.setOnClickListener { selectPhotoSlot(slot) }
+        photoSlots.add(slot)
+        a4Paper.addView(itemView)
+        selectPhotoSlot(slot)
+        layoutPhotoSlotsOnA4()
+    }
+
+    private fun selectPhotoSlot(slot: PhotoSlot) {
+        selectedPhotoSlot = slot
+        isUpdatingPhotoSliders = true
+        seekBrightness.progress = ((slot.brightness / 2.55f) + 100f).roundToInt().coerceIn(0, 200)
+        seekContrast.progress = ((slot.contrast - 0.5f) * 50f).roundToInt().coerceIn(0, 100)
+        seekSaturation.progress = (slot.saturation * 100f).roundToInt().coerceIn(0, 200)
+        tvBrightnessVal.text = (seekBrightness.progress - 100).toString()
+        isUpdatingPhotoSliders = false
+        applyColorMatrixToView(slot.view, slot.brightness, slot.contrast, slot.saturation)
+    }
+
+    private fun applyPhotoBg(hex: String?) {
+        val slot = selectedPhotoSlot ?: return
+        slot.bgColorHex = hex
+        if (hex == null) {
+            slot.view.setBackgroundColor(Color.TRANSPARENT)
         } else {
-            requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            slot.view.setBackgroundColor(Color.parseColor(hex))
         }
     }
 
-    private fun launchCameraCapture() {
-        val photoFile = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photoFile)
-        cameraTempUri = uri
-        takeCameraPhotoLauncher.launch(uri)
-    }
+    private fun layoutPhotoSlotsOnA4(forceGrid: Boolean = false) {
+        val paperW = max(a4Paper.width, 240)
+        val paperH = max(a4Paper.height, 340)
+        val margin = 8
+        var curX = margin
+        var curY = margin
+        var rowHeight = 0
 
-    private fun handleSelectedPhotoUri(uri: Uri) {
-        val bmp = decodeSampledBitmap(uri, 1200, 1600)
-        if (bmp == null) {
-            Toast.makeText(this, "Gagal membaca gambar", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val sizeType = when (rgSize.checkedRadioButtonId) {
-            R.id.rb2x3 -> PhotoSizeType.SIZE_2X3
-            R.id.rb4x6 -> PhotoSizeType.SIZE_4X6
-            else -> PhotoSizeType.SIZE_3X4
-        }
-        val item = PhotoItem(
-            id = nextPhotoId++,
-            originalBitmap = bmp,
-            sizeType = sizeType
-        )
-        photoItems.add(item)
-        selectedPhotoId = item.id
-        syncControlsWithSelectedPhoto()
-        renderA4Canvas()
-    }
+        for (slot in photoSlots) {
+            val wPx = ((slot.sizeCm.first / 21.0f) * paperW).roundToInt().coerceAtLeast(36)
+            val hPx = ((slot.sizeCm.second / 29.7f) * paperH).roundToInt().coerceAtLeast(48)
 
-    private fun applyBgModeToSelected(mode: BgMode) {
-        val item = getSelectedPhoto()
-        if (item == null) {
-            Toast.makeText(this, "Pilih foto dulu di kanvas", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (mode == BgMode.ORIGINAL) {
-            item.bgMode = BgMode.ORIGINAL
-            renderA4Canvas()
-            return
-        }
-        if (item.segmentedForeground != null) {
-            item.bgMode = mode
-            renderA4Canvas()
-            return
-        }
-        Toast.makeText(this, "Memproses latar belakang...", Toast.LENGTH_SHORT).show()
-        val inputImage = InputImage.fromBitmap(item.originalBitmap, 0)
-        selfSegmenter.process(inputImage)
-            .addOnSuccessListener { mask ->
-                item.segmentedForeground = createSegmentedForeground(item.originalBitmap, mask)
-                item.bgMode = mode
-                renderA4Canvas()
+            if (curX + wPx + margin > paperW || forceGrid && curX + wPx + margin > paperW) {
+                curX = margin
+                curY += rowHeight + 6
+                rowHeight = 0
             }
-            .addOnFailureListener {
-                item.bgMode = mode
-                renderA4Canvas()
-                Toast.makeText(this, "Segmentasi gagal, memakai warna latar standar", Toast.LENGTH_SHORT).show()
-            }
-    }
-
-    private fun createSegmentedForeground(src: Bitmap, mask: com.google.mlkit.vision.segmentation.SegmentationMask): Bitmap {
-        val w = src.width
-        val h = src.height
-        val maskBuf = mask.buffer
-        maskBuf.rewind()
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val srcPixels = IntArray(w * h)
-        val outPixels = IntArray(w * h)
-        src.getPixels(srcPixels, 0, w, 0, 0, w, h)
-
-        for (i in 0 until w * h) {
-            val conf = if (maskBuf.hasRemaining()) maskBuf.float else 0f
-            if (conf >= 0.55f) {
-                val alpha = ((conf.coerceIn(0.55f, 1f) - 0.55f) / 0.45f * 255f).toInt().coerceIn(0, 255)
-                val rgb = srcPixels[i] and 0x00FFFFFF
-                outPixels[i] = (alpha shl 24) or rgb
-            } else {
-                outPixels[i] = Color.TRANSPARENT
-            }
-        }
-        out.setPixels(outPixels, 0, w, 0, 0, w, h)
-        return out
-    }
-
-    private fun autoArrangeGrid() {
-        if (photoItems.isEmpty()) return
-        val paperW = max(1, a4Paper.width)
-        val paperH = max(1, a4Paper.height)
-        val margin = dpToPx(8f)
-        val gap = dpToPx(6f)
-        var cursorX = margin
-        var cursorY = margin
-        var rowMaxH = 0
-
-        for (item in photoItems) {
-            val wPx = cmToCanvasPx(item.sizeType.widthCm)
-            val hPx = cmToCanvasPx(item.sizeType.heightCm)
-            if (cursorX + wPx > paperW - margin) {
-                cursorX = margin
-                cursorY += rowMaxH + gap
-                rowMaxH = 0
-            }
-            item.xRatio = (cursorX.toFloat() / paperW.toFloat()).coerceIn(0f, 0.9f)
-            item.yRatio = (cursorY.toFloat() / paperH.toFloat()).coerceIn(0f, 0.9f)
-            cursorX += wPx + gap
-            rowMaxH = max(rowMaxH, hPx)
-        }
-    }
-
-    private fun getSelectedPhoto(): PhotoItem? = photoItems.find { it.id == selectedPhotoId }
-
-    private fun syncControlsWithSelectedPhoto() {
-        val item = getSelectedPhoto() ?: return
-        isUpdatingControls = true
-        when (item.sizeType) {
-            PhotoSizeType.SIZE_2X3 -> rb2x3.isChecked = true
-            PhotoSizeType.SIZE_3X4 -> rb3x4.isChecked = true
-            PhotoSizeType.SIZE_4X6 -> rb4x6.isChecked = true
-        }
-        seekBrightness.progress = item.brightness + 100
-        tvBrightnessVal.text = item.brightness.toString()
-        seekContrast.progress = item.contrast + 50
-        seekSaturation.progress = item.saturation
-        isUpdatingControls = false
-    }
-
-    private fun updateA4PaperDimensions() {
-        val availW = max(120, canvasContainer.width - canvasContainer.paddingLeft - canvasContainer.paddingRight)
-        val availH = max(160, canvasContainer.height - canvasContainer.paddingTop - canvasContainer.paddingBottom)
-        val ratio = 21.0f / 29.7f
-        var paperW = availW
-        var paperH = (paperW / ratio).toInt()
-        if (paperH > availH) {
-            paperH = availH
-            paperW = (paperH * ratio).toInt()
-        }
-        a4Paper.layoutParams = FrameLayout.LayoutParams(paperW, paperH).apply {
-            gravity = android.view.Gravity.CENTER
-        }
-    }
-
-    private fun cmToCanvasPx(cm: Float): Int {
-        val paperW = max(120, a4Paper.width)
-        return ((cm / 21.0f) * paperW).toInt().coerceAtLeast(24)
-    }
-
-    private fun renderA4Canvas() {
-        a4Paper.removeAllViews()
-        val paperW = max(120, a4Paper.width)
-        val paperH = max(160, a4Paper.height)
-
-        for (item in photoItems) {
-            val wPx = cmToCanvasPx(item.sizeType.widthCm)
-            val hPx = cmToCanvasPx(item.sizeType.heightCm)
-            val xPx = (item.xRatio * paperW).toInt().coerceIn(0, max(0, paperW - wPx))
-            val yPx = (item.yRatio * paperH).toInt().coerceIn(0, max(0, paperH - hPx))
-
-            val box = FrameLayout(this).apply {
-                layoutParams = FrameLayout.LayoutParams(wPx, hPx).apply {
-                    leftMargin = xPx
-                    topMargin = yPx
-                }
-                setBackgroundColor(
-                    when (item.bgMode) {
-                        BgMode.RED -> Color.parseColor("#DB1514")
-                        BgMode.BLUE -> Color.parseColor("#0B5ED7")
-                        BgMode.ORIGINAL -> Color.TRANSPARENT
-                    }
-                )
-            }
-
-            val imgView = ImageView(this).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                val bmpToShow = if (item.bgMode != BgMode.ORIGINAL && item.segmentedForeground != null) {
-                    item.segmentedForeground
-                } else {
-                    item.originalBitmap
-                }
-                setImageBitmap(bmpToShow)
-                colorFilter = ColorMatrixColorFilter(buildAdjustmentMatrix(item.brightness, item.contrast, item.saturation))
-            }
-            box.addView(imgView)
-
-            if (cbCutGuide.isChecked) {
-                val border = View(this).apply {
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(Color.TRANSPARENT)
-                        setStroke(
-                            dpToPx(if (item.id == selectedPhotoId) 2f else 1f),
-                            if (item.id == selectedPhotoId) Color.parseColor("#D4AF37") else Color.parseColor("#888888")
-                        )
-                    }
-                }
-                box.addView(border)
-            }
-
-            var downX = 0f
-            var downY = 0f
-            var startLeft = xPx
-            var startTop = yPx
-
-            box.setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        selectedPhotoId = item.id
-                        syncControlsWithSelectedPhoto()
-                        downX = event.rawX
-                        downY = event.rawY
-                        startLeft = box.left
-                        startTop = box.top
-                        renderA4Canvas()
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downX).toInt()
-                        val dy = (event.rawY - downY).toInt()
-                        val newLeft = (startLeft + dx).coerceIn(0, max(0, paperW - wPx))
-                        val newTop = (startTop + dy).coerceIn(0, max(0, paperH - hPx))
-                        val lp = box.layoutParams as FrameLayout.LayoutParams
-                        lp.leftMargin = newLeft
-                        lp.topMargin = newTop
-                        box.layoutParams = lp
-                        item.xRatio = newLeft.toFloat() / paperW.toFloat()
-                        item.yRatio = newTop.toFloat() / paperH.toFloat()
-                        true
-                    }
-                    else -> true
-                }
-            }
-
-            a4Paper.addView(box)
-        }
-    }
-
-    private fun buildAdjustmentMatrix(brightness: Int, contrast: Int, saturation: Int): ColorMatrix {
-        val satMatrix = ColorMatrix().apply {
-            setSaturation((saturation / 100f).coerceAtLeast(0f))
-        }
-        val c = ((contrast + 50) / 50f).coerceAtLeast(0.1f)
-        val bOffset = brightness * 2.55f
-        val t = (1f - c) * 127.5f + bOffset
-        val bcMatrix = ColorMatrix(
-            floatArrayOf(
-                c, 0f, 0f, 0f, t,
-                0f, c, 0f, 0f, t,
-                0f, 0f, c, 0f, t,
-                0f, 0f, 0f, 1f, 0f
+            val lp = FrameLayout.LayoutParams(wPx, hPx)
+            lp.leftMargin = curX
+            lp.topMargin = curY
+            slot.view.layoutParams = lp
+            slot.view.setBackgroundColor(
+                if (slot.bgColorHex != null) Color.parseColor(slot.bgColorHex) else Color.TRANSPARENT
             )
-        )
-        bcMatrix.postConcat(satMatrix)
-        return bcMatrix
+            slot.view.setPadding(
+                if (cbCutGuide.isChecked) 1 else 0,
+                if (cbCutGuide.isChecked) 1 else 0,
+                if (cbCutGuide.isChecked) 1 else 0,
+                if (cbCutGuide.isChecked) 1 else 0
+            )
+            curX += wPx + 6
+            rowHeight = max(rowHeight, hPx)
+        }
     }
 
-    private fun exportAndPrintA4() {
-        if (photoItems.isEmpty()) {
-            Toast.makeText(this, "Tambahkan foto dulu sebelum cetak", Toast.LENGTH_SHORT).show()
+    private fun exportA4PhotoPdf() {
+        if (photoSlots.isEmpty()) {
+            Toast.makeText(this, "Tambahkan minimal 1 pas foto dulu", Toast.LENGTH_SHORT).show()
             return
         }
-        val dpi = when (spinnerDpi.selectedItem?.toString()) {
-            "600 DPI" -> 600
-            "150 DPI" -> 150
+        val dpi = when (spinnerDpi.selectedItemPosition) {
+            1 -> 450
+            2 -> 600
             else -> 300
         }
-        val pdfW = (21.0f / 2.54f * 72f).toInt()
-        val pdfH = (29.7f / 2.54f * 72f).toInt()
+        val pageW = (21.0f / 2.54f * dpi).roundToInt()
+        val pageH = (29.7f / 2.54f * dpi).roundToInt()
+
         val doc = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(pdfW, pdfH, 1).create()
-        val page = doc.startPage(pageInfo)
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
         val canvas = page.canvas
         canvas.drawColor(Color.WHITE)
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 0.8f
-            color = Color.DKGRAY
-        }
+        val margin = (0.6f / 2.54f * dpi).roundToInt()
+        val gap = (0.25f / 2.54f * dpi).roundToInt()
+        var x = margin
+        var y = margin
+        var rowH = 0
 
-        for (item in photoItems) {
-            val left = (item.xRatio * pdfW)
-            val top = (item.yRatio * pdfH)
-            val w = (item.sizeType.widthCm / 21.0f * pdfW)
-            val h = (item.sizeType.heightCm / 29.7f * pdfH)
-            val rect = RectF(left, top, left + w, top + h)
-
-            if (item.bgMode != BgMode.ORIGINAL) {
-                val bgPaint = Paint().apply {
-                    color = if (item.bgMode == BgMode.RED) Color.parseColor("#DB1514") else Color.parseColor("#0B5ED7")
-                }
-                canvas.drawRect(rect, bgPaint)
+        for (slot in photoSlots) {
+            val w = (slot.sizeCm.first / 2.54f * dpi).roundToInt()
+            val h = (slot.sizeCm.second / 2.54f * dpi).roundToInt()
+            if (x + w + margin > pageW) {
+                x = margin
+                y += rowH + gap
+                rowH = 0
             }
-
-            val srcBmp = if (item.bgMode != BgMode.ORIGINAL && item.segmentedForeground != null) {
-                item.segmentedForeground!!
-            } else {
-                item.originalBitmap
+            if (slot.bgColorHex != null) {
+                val bgPaint = Paint().apply { color = Color.parseColor(slot.bgColorHex) }
+                canvas.drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), bgPaint)
             }
-
-            val adjPaint = Paint(paint).apply {
-                colorFilter = ColorMatrixColorFilter(buildAdjustmentMatrix(item.brightness, item.contrast, item.saturation))
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(buildColorMatrix(slot.brightness, slot.contrast, slot.saturation))
             }
-            val targetPxW = max(64, ((item.sizeType.widthCm / 2.54f) * dpi).toInt())
-            val targetPxH = max(64, ((item.sizeType.heightCm / 2.54f) * dpi).toInt())
-            val cropped = centerCropBitmap(srcBmp, targetPxW, targetPxH)
-            canvas.drawBitmap(cropped, null, rect, adjPaint)
-
+            canvas.drawBitmap(slot.originalBitmap, null, Rect(x, y, x + w, y + h), paint)
             if (cbCutGuide.isChecked) {
-                canvas.drawRect(rect, borderPaint)
+                val guide = Paint().apply {
+                    color = Color.DKGRAY
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.5f
+                }
+                canvas.drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), guide)
             }
+            x += w + gap
+            rowH = max(rowH, h)
         }
-
         doc.finishPage(page)
-        saveAndOpenPdf(doc, "PasFoto_A4")
+        savePdfDocument(doc, "PasFoto_A4_${System.currentTimeMillis()}.pdf", "photos")
     }
 
     // =====================================================================
     // TAB 2: UNDANGAN F4 LANDSCAPE 2-IN-1
     // =====================================================================
     private fun setupUndanganTab() {
-        val frameList = listOf(
-            "Template 1: Klasik Emas Kop Keluarga",
-            "Template 2: Elegan Simpel Formal",
-            "Template 3: Bingkai Kustom Galeri"
-        )
-        spinnerTemplateBingkai.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, frameList).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinnerTemplateBingkai.setSelection(2)
-
-        val categoryList = listOf(
-            "1 Agenda (Tahlil / Haul / Syukuran)",
-            "2 Agenda (Walimatul Ursy / Tasyakuran)",
-            "3 Agenda Split Lengkap"
-        )
-        spinnerKategoriUndangan.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, categoryList).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinnerKategoriUndangan.setSelection(0)
-
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (!isUpdatingUndanganFields) renderUndanganPreview()
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (!isUpdatingUndanganFields) updateUndanganPreview()
             }
-            override fun afterTextChanged(s: Editable?) {}
         }
-
         listOf(
             etUndKeluargaAtas, etUndJudulAcara, etUndPembuka, etUndNamaUtama,
             etUndSubAgenda2, etUndNama2, etUndAgenda3, etUndHari, etUndTanggal,
             etUndJam, etUndTempat1, etUndTempat2, etUndKeluargaBawah
         ).forEach { it.addTextChangedListener(watcher) }
 
-        cbNoSumbangan.setOnCheckedChangeListener { _, _ -> renderUndanganPreview() }
+        cbNoSumbangan.setOnCheckedChangeListener { _, _ -> updateUndanganPreview() }
 
         spinnerTemplateBingkai.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                boxKeluargaAtas.visibility = if (position == 0) View.VISIBLE else View.GONE
-                if (position == 2 && customFrameBitmap == null) {
-                    pickCustomFrameLauncher.launch("image/*")
-                }
-                renderUndanganPreview()
+                updateUndanganPreview()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         spinnerKategoriUndangan.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                boxSplitAgenda2.visibility = if (position >= 1) View.VISIBLE else View.GONE
-                boxSplitAgenda3.visibility = if (position >= 2) View.VISIBLE else View.GONE
-                renderUndanganPreview()
+                applyKategoriPreset(position)
+                updateUndanganPreview()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        btnLoadCustomFrame.setOnClickListener {
-            pickCustomFrameLauncher.launch("image/*")
-        }
-
-        btnSaveProjectUndangan.setOnClickListener { saveUndanganProjectDialog() }
+        btnLoadCustomFrame.setOnClickListener { pickCustomFrameLauncher.launch("image/*") }
+        btnSaveProjectUndangan.setOnClickListener { saveUndanganProjectJson() }
         btnOpenProjectUndangan.setOnClickListener { openUndanganProjectDialog() }
-        btnPrintUndangan.setOnClickListener { exportAndPrintUndanganF4() }
-    }
-
-    private fun saveUndanganProjectDialog() {
-        val input = EditText(this).apply {
-            hint = "Nama proyek (misal: Tahlil_Bpk_Abdul)"
-            setText(etUndNamaUtama.text.toString().trim().replace(" ", "_").take(30))
+        btnPrintUndangan.setOnClickListener {
+            val bmp = renderUndanganF4Bitmap(2200, 1400)
+            val doc = PdfDocument()
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(bmp.width, bmp.height, 1).create())
+            page.canvas.drawBitmap(bmp, 0f, 0f, null)
+            doc.finishPage(page)
+            savePdfDocument(doc, "Undangan_F4_${System.currentTimeMillis()}.pdf", "invitations")
         }
-        AlertDialog.Builder(this)
-            .setTitle("Simpan Proyek Undangan")
-            .setView(input)
-            .setPositiveButton("Simpan") { _, _ ->
-                val rawName = input.text.toString().trim().ifEmpty { "Undangan_${System.currentTimeMillis()}" }
-                val safeName = rawName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-                val dir = getUndanganProjectsDir()
-                val file = File(dir, "$safeName.json")
-                val json = JSONObject().apply {
-                    put("templateIndex", spinnerTemplateBingkai.selectedItemPosition)
-                    put("categoryIndex", spinnerKategoriUndangan.selectedItemPosition)
-                    put("keluargaAtas", etUndKeluargaAtas.text.toString())
-                    put("judulAcara", etUndJudulAcara.text.toString())
-                    put("noSumbangan", cbNoSumbangan.isChecked)
-                    put("pembuka", etUndPembuka.text.toString())
-                    put("namaUtama", etUndNamaUtama.text.toString())
-                    put("subAgenda2", etUndSubAgenda2.text.toString())
-                    put("nama2", etUndNama2.text.toString())
-                    put("agenda3", etUndAgenda3.text.toString())
-                    put("hari", etUndHari.text.toString())
-                    put("tanggal", etUndTanggal.text.toString())
-                    put("jam", etUndJam.text.toString())
-                    put("tempat1", etUndTempat1.text.toString())
-                    put("tempat2", etUndTempat2.text.toString())
-                    put("keluargaBawah", etUndKeluargaBawah.text.toString())
-                }
-                FileOutputStream(file).use { it.write(json.toString(2).toByteArray(Charsets.UTF_8)) }
-                Toast.makeText(this, "Tersimpan: ${file.name}", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
     }
 
-    private fun openUndanganProjectDialog() {
-        val files = getUndanganProjectsDir().listFiles { f -> f.isFile && f.extension.equals("json", true) }
-            ?.sortedByDescending { it.lastModified() } ?: emptyList()
-        if (files.isEmpty()) {
-            Toast.makeText(this, "Belum ada proyek undangan tersimpan", Toast.LENGTH_SHORT).show()
-            return
+    private fun applyKategoriPreset(pos: Int) {
+        when (pos) {
+            1 -> { // Walimatul Ursy
+                boxSplitAgenda2.visibility = View.VISIBLE
+                boxSplitAgenda3.visibility = View.GONE
+                lblNama1.text = "Mempelai Pria:"
+                lblSubAgenda2.text = "Dengan:"
+                lblNama2.text = "Mempelai Wanita:"
+            }
+            2, 3, 4 -> { // Split agenda
+                boxSplitAgenda2.visibility = View.VISIBLE
+                boxSplitAgenda3.visibility = View.VISIBLE
+                lblNama1.text = "Nama Utama:"
+                lblSubAgenda2.text = "Keterangan Agenda Ke-2:"
+                lblNama2.text = "Nama Agenda Ke-2:"
+            }
+            else -> {
+                boxSplitAgenda2.visibility = View.GONE
+                boxSplitAgenda3.visibility = View.GONE
+                lblNama1.text = "Nama Utama / Almarhum:"
+            }
         }
-        val names = files.map { it.nameWithoutExtension }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Buka Proyek Undangan")
-            .setItems(names) { _, which ->
-                val json = JSONObject(files[which].readText(Charsets.UTF_8))
-                isUpdatingUndanganFields = true
-                spinnerTemplateBingkai.setSelection(json.optInt("templateIndex", 2))
-                spinnerKategoriUndangan.setSelection(json.optInt("categoryIndex", 0))
-                etUndKeluargaAtas.setText(json.optString("keluargaAtas", ""))
-                etUndJudulAcara.setText(json.optString("judulAcara", ""))
-                cbNoSumbangan.isChecked = json.optBoolean("noSumbangan", true)
-                etUndPembuka.setText(json.optString("pembuka", ""))
-                etUndNamaUtama.setText(json.optString("namaUtama", ""))
-                etUndSubAgenda2.setText(json.optString("subAgenda2", ""))
-                etUndNama2.setText(json.optString("nama2", ""))
-                etUndAgenda3.setText(json.optString("agenda3", ""))
-                etUndHari.setText(json.optString("hari", ""))
-                etUndTanggal.setText(json.optString("tanggal", ""))
-                etUndJam.setText(json.optString("jam", ""))
-                etUndTempat1.setText(json.optString("tempat1", ""))
-                etUndTempat2.setText(json.optString("tempat2", ""))
-                etUndKeluargaBawah.setText(json.optString("keluargaBawah", ""))
-                isUpdatingUndanganFields = false
-                renderUndanganPreview()
-                Toast.makeText(this, "Proyek dibuka: ${names[which]}", Toast.LENGTH_SHORT).show()
-            }
-            .show()
     }
 
-    private fun getUndanganProjectsDir(): File {
-        val base = getExternalFilesDir(null) ?: filesDir
-        return File(base, "AisyPrinting/ProyekUndangan").apply { mkdirs() }
-    }
-
-    private fun renderUndanganPreview() {
-        val bmp = createUndanganF4Bitmap(1400, 900)
+    private fun updateUndanganPreview() {
+        val bmp = renderUndanganF4Bitmap(1400, 900)
         ivPreviewUndangan.setImageBitmap(bmp)
     }
 
-    private fun exportAndPrintUndanganF4() {
-        val f4PtW = (33.0f / 2.54f * 72f).toInt()
-        val f4PtH = (21.5f / 2.54f * 72f).toInt()
-        val doc = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(f4PtW, f4PtH, 1).create()
-        val page = doc.startPage(pageInfo)
-        val highResBmp = createUndanganF4Bitmap(2640, 1720)
-        page.canvas.drawBitmap(highResBmp, null, RectF(0f, 0f, f4PtW.toFloat(), f4PtH.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-        doc.finishPage(page)
-        saveAndOpenPdf(doc, "Undangan_F4_2in1")
-    }
-
-    private fun createUndanganF4Bitmap(width: Int, height: Int): Bitmap {
+    private fun renderUndanganF4Bitmap(width: Int, height: Int): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
         val halfW = width / 2f
-        val margin = width * 0.025f
-        val pad = halfW * 0.08f
+        drawSingleInvitationCard(canvas, RectF(16f, 16f, halfW - 12f, height - 16f))
+        drawSingleInvitationCard(canvas, RectF(halfW + 12f, 16f, width - 16f, height - 16f))
 
-        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B0B7C3")
-            strokeWidth = 2f
-            pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+        val dash = Paint().apply {
+            color = Color.GRAY
+            strokeWidth = 3f
+            pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
         }
-        canvas.drawLine(halfW, 0f, halfW, height.toFloat(), dividerPaint)
-
-        for (i in 0..1) {
-            val cardLeft = if (i == 0) margin else halfW + margin * 0.5f
-            val cardRight = if (i == 0) halfW - margin * 0.5f else width - margin
-            val cardTop = margin
-            val cardBottom = height - margin
-            val cardRect = RectF(cardLeft, cardTop, cardRight, cardBottom)
-
-            if (spinnerTemplateBingkai.selectedItemPosition == 2 && customFrameBitmap != null) {
-                canvas.drawBitmap(customFrameBitmap!!, null, cardRect, Paint(Paint.FILTER_BITMAP_FLAG))
-            } else {
-                val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = if (spinnerTemplateBingkai.selectedItemPosition == 0) 6f else 3f
-                    color = Color.parseColor(if (spinnerTemplateBingkai.selectedItemPosition == 0) "#B8860B" else "#374151")
-                }
-                canvas.drawRect(cardRect, framePaint)
-            }
-
-            val centerX = (cardLeft + cardRight) / 2f
-            var y = cardTop + pad + 18f
-            val maxTextW = (cardRight - cardLeft) - pad * 2f
-
-            if (spinnerTemplateBingkai.selectedItemPosition == 0 && etUndKeluargaAtas.text.isNotBlank()) {
-                val kopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#374151")
-                    textSize = height * 0.022f
-                    textAlign = Paint.Align.LEFT
-                }
-                canvas.drawText(etUndKeluargaAtas.text.toString().trim(), cardLeft + pad, y, kopPaint)
-            }
-
-            val basmalahPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1F2937")
-                textSize = height * 0.028f
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            }
-            canvas.drawText("بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ", centerX, y, basmalahPaint)
-            y += height * 0.045f
-
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#111827")
-                textSize = height * 0.036f
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            canvas.drawText(etUndJudulAcara.text.toString().trim().uppercase(Locale.getDefault()), centerX, y, titlePaint)
-            y += height * 0.034f
-
-            if (cbNoSumbangan.isChecked) {
-                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#991B1B")
-                    textSize = height * 0.021f
-                    textAlign = Paint.Align.CENTER
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                }
-                canvas.drawText("TIDAK MENERIMA SUMBANGAN", centerX, y, badgePaint)
-                y += height * 0.035f
-            }
-
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1F2937")
-                textSize = height * 0.024f
-                textAlign = Paint.Align.CENTER
-            }
-            for (line in etUndPembuka.text.toString().split("
-")) {
-                if (line.isNotBlank()) {
-                    canvas.drawText(line.trim(), centerX, y, bodyPaint)
-                    y += height * 0.030f
-                }
-            }
-
-            y += height * 0.015f
-            val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#0F172A")
-                textSize = height * 0.038f
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            }
-            canvas.drawText(etUndNamaUtama.text.toString().trim(), centerX, y, namePaint)
-            y += height * 0.042f
-
-            val catPos = spinnerKategoriUndangan.selectedItemPosition
-            if (catPos >= 1) {
-                if (etUndSubAgenda2.text.isNotBlank()) {
-                    canvas.drawText(etUndSubAgenda2.text.toString().trim(), centerX, y, bodyPaint)
-                    y += height * 0.030f
-                }
-                if (etUndNama2.text.isNotBlank()) {
-                    canvas.drawText(etUndNama2.text.toString().trim(), centerX, y, namePaint)
-                    y += height * 0.038f
-                }
-            }
-            if (catPos >= 2 && etUndAgenda3.text.isNotBlank()) {
-                canvas.drawText(etUndAgenda3.text.toString().trim(), centerX, y, bodyPaint)
-                y += height * 0.034f
-            }
-
-            val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#111827")
-                textSize = height * 0.024f
-                textAlign = Paint.Align.LEFT
-            }
-            val labelPaint = Paint(detailPaint).apply {
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            val labelX = cardLeft + pad + maxTextW * 0.08f
-            val valX = cardLeft + pad + maxTextW * 0.28f
-
-            val rows = listOf(
-                "Hari / Tgl" to "${etUndHari.text.toString().trim()}, ${etUndTanggal.text.toString().trim()}",
-                "Waktu" to etUndJam.text.toString().trim(),
-                "Tempat" to etUndTempat1.text.toString().trim(),
-                "" to etUndTempat2.text.toString().trim()
-            )
-            for ((lbl, value) in rows) {
-                if (value.isNotBlank() && value != ", ") {
-                    if (lbl.isNotEmpty()) canvas.drawText(lbl, labelX, y, labelPaint)
-                    canvas.drawText(": $value", valX, y, detailPaint)
-                    y += height * 0.032f
-                }
-            }
-
-            y = max(y + height * 0.02f, cardBottom - pad - height * 0.04f)
-            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#111827")
-                textSize = height * 0.025f
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            canvas.drawText(etUndKeluargaBawah.text.toString().trim(), centerX, y, footerPaint)
-        }
-
+        canvas.drawLine(halfW, 0f, halfW, height.toFloat(), dash)
         return bmp
     }
 
-    // =====================================================================
-    // TAB 3: SCAN DOKUMEN & EDITOR PDF LANJUTAN
-    // =====================================================================
-    private fun setupScanTab() {
-        spinnerScanPaperSize.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, listOf("Kertas A4", "Kertas F4")).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinnerScanFilter.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, ScanFilterType.values().map { it.label }).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinnerScanFitMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, ScanFitMode.values().map { it.label }).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+    private fun drawSingleInvitationCard(canvas: Canvas, rect: RectF) {
+        val borderColor = when (spinnerTemplateBingkai.selectedItemPosition) {
+            1 -> Color.parseColor("#1B5E20")
+            2 -> Color.parseColor("#3E2723")
+            else -> Color.parseColor("#B8860B")
         }
 
-        btnPrevScanPage.setOnClickListener {
-            if (currentScanIndex > 0) {
-                currentScanIndex--
-                updateScanUi()
-            }
-        }
-        btnNextScanPage.setOnClickListener {
-            if (currentScanIndex < scanPages.size - 1) {
-                currentScanIndex++
-                updateScanUi()
-            }
-        }
-
-        btnStartMlKitScan.setOnClickListener { checkCameraPermissionAndOpenForScan() }
-        btnImportScanGallery.setOnClickListener { pickScanGalleryLauncher.launch("image/*") }
-        btnImportPdfToScan.setOnClickListener { pickPdfForScanLauncher.launch("application/pdf") }
-        btnSaveProjectScan.setOnClickListener { saveScanProjectDialog() }
-        btnLoadProjectScan.setOnClickListener { openScanProjectDialog() }
-
-        spinnerScanPaperSize.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (isUpdatingScanControls) return
-                val page = getCurrentScanPage() ?: return
-                page.paperSize = if (position == 1) "F4" else "A4"
-                renderCurrentScanPreview()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        spinnerScanFilter.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (isUpdatingScanControls) return
-                val page = getCurrentScanPage() ?: return
-                page.filterType = ScanFilterType.values().getOrElse(position) { ScanFilterType.ORIGINAL }
-                renderCurrentScanPreview()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        spinnerScanFitMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (isUpdatingScanControls) return
-                val page = getCurrentScanPage() ?: return
-                page.fitMode = ScanFitMode.values().getOrElse(position) { ScanFitMode.FIT_CENTER }
-                renderCurrentScanPreview()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        btnScanRotateLeft.setOnClickListener { rotateCurrentScan(-90f) }
-        btnScanRotateRight.setOnClickListener { rotateCurrentScan(90f) }
-
-        btnMovePageUp.setOnClickListener {
-            if (currentScanIndex > 0) {
-                val idx = currentScanIndex
-                val temp = scanPages[idx - 1]
-                scanPages[idx - 1] = scanPages[idx]
-                scanPages[idx] = temp
-                currentScanIndex = idx - 1
-                updateScanUi()
-            }
-        }
-
-        btnMovePageDown.setOnClickListener {
-            if (currentScanIndex in 0 until scanPages.size - 1) {
-                val idx = currentScanIndex
-                val temp = scanPages[idx + 1]
-                scanPages[idx + 1] = scanPages[idx]
-                scanPages[idx] = temp
-                currentScanIndex = idx + 1
-                updateScanUi()
-            }
-        }
-
-        btnDeleteScanPage.setOnClickListener {
-            if (currentScanIndex in scanPages.indices) {
-                scanPages.removeAt(currentScanIndex)
-                currentScanIndex = if (scanPages.isEmpty()) -1 else min(currentScanIndex, scanPages.size - 1)
-                updateScanUi()
-            }
-        }
-
-        btnSplitPdfScan.setOnClickListener { splitCurrentScanPagesToPdf() }
-        btnPrintScanDoc.setOnClickListener { exportAllScanPagesToPdf() }
-    }
-
-    private fun checkCameraPermissionAndOpenForScan() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchScanCamera()
+        if (spinnerTemplateBingkai.selectedItemPosition == 3 && customFrameBitmap != null) {
+            canvas.drawBitmap(customFrameBitmap!!, null, rect, null)
         } else {
-            requestScanCameraLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
-    private val requestScanCameraLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) launchScanCamera()
-        else Toast.makeText(this, "Izin kamera ditolak", Toast.LENGTH_SHORT).show()
-    }
-
-    private val takeScanCameraLauncher = registerForActivityResult(
-        ActivityResultContracts.TakePicture()
-    ) { success ->
-        if (success) {
-            val uri = cameraTempUri ?: return@registerForActivityResult
-            val bmp = decodeSampledBitmap(uri, 1600, 2200)
-            if (bmp != null) {
-                val paper = if (spinnerScanPaperSize.selectedItemPosition == 1) "F4" else "A4"
-                scanPages.add(ScanPageItem(nextScanId++, bmp, filterType = ScanFilterType.BRIGHT_DOC, paperSize = paper))
-                currentScanIndex = scanPages.size - 1
-                updateScanUi()
+            val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = borderColor
+                style = Paint.Style.STROKE
+                strokeWidth = 8f
             }
+            canvas.drawRect(rect, outer)
+            val inner = RectF(rect.left + 14f, rect.top + 14f, rect.right - 14f, rect.bottom - 14f)
+            canvas.drawRect(inner, outer)
         }
-    }
 
-    private fun launchScanCamera() {
-        val file = File(cacheDir, "scan_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        cameraTempUri = uri
-        takeScanCameraLauncher.launch(uri)
-    }
+        val cx = rect.centerX()
+        var y = rect.top + 65f
 
-    private fun importPdfPages(uri: Uri) {
-        try {
-            val pfd: ParcelFileDescriptor = contentResolver.openFileDescriptor(uri, "r") ?: return
-            val renderer = PdfRenderer(pfd)
-            var imported = 0
-            val defaultPaper = if (spinnerScanPaperSize.selectedItemPosition == 1) "F4" else "A4"
-            for (i in 0 until renderer.pageCount) {
-                val page = renderer.openPage(i)
-                val w = (page.width * 2f).toInt().coerceIn(600, 1800)
-                val h = (page.height * 2f).toInt().coerceIn(800, 2400)
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-                    eraseColor(Color.WHITE)
-                }
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                page.close()
-                scanPages.add(ScanPageItem(nextScanId++, bmp, paperSize = defaultPaper))
-                imported++
-            }
-            renderer.close()
-            pfd.close()
-            if (imported > 0) {
-                currentScanIndex = scanPages.size - imported
-                updateScanUi()
-                Toast.makeText(this, "$imported halaman PDF diimpor", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Gagal membaca PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+        val kopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            textSize = 26f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
         }
+        canvas.drawText(etUndKeluargaAtas.text.toString(), cx, y, kopPaint)
+        y += 46f
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111111")
+            textSize = 36f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText(etUndJudulAcara.text.toString().uppercase(Locale.getDefault()), cx, y, titlePaint)
+        y += 38f
+
+        if (cbNoSumbangan.isChecked) {
+            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#B71C1C")
+                textSize = 20f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            canvas.drawText("TIDAK MENERIMA SUMBANGAN", cx, y, badgePaint)
+            y += 38f
+        }
+
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#222222")
+            textSize = 23f
+            textAlign = Paint.Align.CENTER
+        }
+        for (line in etUndPembuka.text.toString().split("\n")) {
+            canvas.drawText(line, cx, y, bodyPaint)
+            y += 32f
+        }
+        y += 10f
+
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText(etUndNamaUtama.text.toString(), cx, y, namePaint)
+        y += 42f
+
+        if (boxSplitAgenda2.visibility == View.VISIBLE && etUndNama2.text.isNotBlank()) {
+            canvas.drawText(etUndSubAgenda2.text.toString(), cx, y, bodyPaint)
+            y += 32f
+            canvas.drawText(etUndNama2.text.toString(), cx, y, namePaint)
+            y += 42f
+        }
+        if (boxSplitAgenda3.visibility == View.VISIBLE && etUndAgenda3.text.isNotBlank()) {
+            canvas.drawText(etUndAgenda3.text.toString(), cx, y, bodyPaint)
+            y += 38f
+        }
+
+        canvas.drawText("Hari/Tanggal : ${etUndHari.text}, ${etUndTanggal.text}", cx, y, bodyPaint)
+        y += 34f
+        canvas.drawText("Waktu : ${etUndJam.text}", cx, y, bodyPaint)
+        y += 34f
+        canvas.drawText("Tempat : ${etUndTempat1.text}", cx, y, bodyPaint)
+        y += 32f
+        canvas.drawText(etUndTempat2.text.toString(), cx, y, bodyPaint)
+        y += 56f
+
+        canvas.drawText("Hormat Kami,", cx, y, bodyPaint)
+        y += 38f
+        canvas.drawText(etUndKeluargaBawah.text.toString(), cx, y, kopPaint)
     }
 
-    private fun rotateCurrentScan(degrees: Float) {
-        val page = getCurrentScanPage() ?: return
-        val m = Matrix().apply { postRotate(degrees) }
-        page.sourceBitmap = Bitmap.createBitmap(
-            page.sourceBitmap, 0, 0,
-            page.sourceBitmap.width, page.sourceBitmap.height, m, true
-        )
-        renderCurrentScanPreview()
+    private fun saveUndanganProjectJson() {
+        val obj = JSONObject().apply {
+            put("template", spinnerTemplateBingkai.selectedItemPosition)
+            put("kategori", spinnerKategoriUndangan.selectedItemPosition)
+            put("keluargaAtas", etUndKeluargaAtas.text.toString())
+            put("judul", etUndJudulAcara.text.toString())
+            put("noSumbangan", cbNoSumbangan.isChecked)
+            put("pembuka", etUndPembuka.text.toString())
+            put("namaUtama", etUndNamaUtama.text.toString())
+            put("subAgenda2", etUndSubAgenda2.text.toString())
+            put("nama2", etUndNama2.text.toString())
+            put("agenda3", etUndAgenda3.text.toString())
+            put("hari", etUndHari.text.toString())
+            put("tanggal", etUndTanggal.text.toString())
+            put("jam", etUndJam.text.toString())
+            put("tempat1", etUndTempat1.text.toString())
+            put("tempat2", etUndTempat2.text.toString())
+            put("keluargaBawah", etUndKeluargaBawah.text.toString())
+        }
+        val dir = File(getExternalFilesDir(null), "AisyPrinting/projects")
+        val file = File(dir, "undangan_${System.currentTimeMillis()}.json")
+        file.writeText(obj.toString(2))
+        Toast.makeText(this, "Proyek disimpan: ${file.name}", Toast.LENGTH_SHORT).show()
     }
 
-    private fun getCurrentScanPage(): ScanPageItem? =
-        if (currentScanIndex in scanPages.indices) scanPages[currentScanIndex] else null
-
-    private fun updateScanUi() {
-        val total = scanPages.size
-        val currentNum = if (currentScanIndex in scanPages.indices) currentScanIndex + 1 else 0
-        tvScanPageIndicator.text = if (total == 0) "Belum ada halaman (0 / 0)" else "Halaman $currentNum / $total"
-        btnPrevScanPage.isEnabled = currentScanIndex > 0
-        btnNextScanPage.isEnabled = currentScanIndex in 0 until (total - 1)
-
-        val page = getCurrentScanPage()
-        if (page == null) {
-            ivPreviewScan.setImageBitmap(null)
+    private fun openUndanganProjectDialog() {
+        val dir = File(getExternalFilesDir(null), "AisyPrinting/projects")
+        val files = dir.listFiles()?.filter { it.name.startsWith("undangan_") && it.extension == "json" }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+        if (files.isEmpty()) {
+            Toast.makeText(this, "Belum ada proyek undangan tersimpan", Toast.LENGTH_SHORT).show()
             return
         }
-
-        isUpdatingScanControls = true
-        spinnerScanPaperSize.setSelection(if (page.paperSize == "F4") 1 else 0)
-        spinnerScanFilter.setSelection(page.filterType.ordinal)
-        spinnerScanFitMode.setSelection(page.fitMode.ordinal)
-        isUpdatingScanControls = false
-
-        renderCurrentScanPreview()
-    }
-
-    private fun renderCurrentScanPreview() {
-        val page = getCurrentScanPage() ?: return
-        val rendered = renderScanPageOnPaper(page, 900, 1270)
-        ivPreviewScan.setImageBitmap(rendered)
-    }
-
-    private fun renderScanPageOnPaper(page: ScanPageItem, targetW: Int, targetH: Int): Bitmap {
-        val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(Color.WHITE)
-
-        val filtered = applyScanFilter(page.sourceBitmap, page.filterType)
-        val srcW = filtered.width.toFloat()
-        val srcH = filtered.height.toFloat()
-        val dstW = targetW.toFloat()
-        val dstH = targetH.toFloat()
-
-        val scale = if (page.fitMode == ScanFitMode.FILL_CROP) {
-            max(dstW / srcW, dstH / srcH)
-        } else {
-            min(dstW / srcW, dstH / srcH)
-        }
-        val drawW = srcW * scale
-        val drawH = srcH * scale
-        val left = (dstW - drawW) * 0.5f
-        val top = (dstH - drawH) * 0.5f
-        canvas.drawBitmap(filtered, null, RectF(left, top, left + drawW, top + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
-        return out
-    }
-
-    private fun applyScanFilter(src: Bitmap, filter: ScanFilterType): Bitmap {
-        if (filter == ScanFilterType.ORIGINAL) return src
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val cm = when (filter) {
-            ScanFilterType.ORIGINAL -> ColorMatrix()
-            ScanFilterType.GRAY_DOC -> ColorMatrix().apply { setSaturation(0f) }
-            ScanFilterType.BRIGHT_DOC -> ColorMatrix(
-                floatArrayOf(
-                    1.2f, 0f, 0f, 0f, 18f,
-                    0f, 1.2f, 0f, 0f, 18f,
-                    0f, 0f, 1.2f, 0f, 18f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-            ScanFilterType.BW_DOC -> ColorMatrix().apply {
-                setSaturation(0f)
-                val bw = ColorMatrix(
-                    floatArrayOf(
-                        3.5f, 0f, 0f, 0f, -260f,
-                        0f, 3.5f, 0f, 0f, -260f,
-                        0f, 0f, 3.5f, 0f, -260f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-                postConcat(bw)
-            }
-        }
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(cm)
-        }
-        canvas.drawBitmap(src, 0f, 0f, paint)
-        return out
-    }
-
-    private fun exportAllScanPagesToPdf() {
-        if (scanPages.isEmpty()) {
-            Toast.makeText(this, "Belum ada halaman dokumen untuk dicetak", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val doc = PdfDocument()
-        scanPages.forEachIndexed { index, pageItem ->
-            val isF4 = pageItem.paperSize == "F4"
-            val wPt = (21.5f / 2.54f * 72f).toInt()
-            val hPt = ((if (isF4) 33.0f else 29.7f) / 2.54f * 72f).toInt()
-            val pageInfo = PdfDocument.PageInfo.Builder(wPt, hPt, index + 1).create()
-            val pdfPage = doc.startPage(pageInfo)
-            val bmp = renderScanPageOnPaper(pageItem, 1240, if (isF4) 1900 else 1754)
-            pdfPage.canvas.drawBitmap(bmp, null, RectF(0f, 0f, wPt.toFloat(), hPt.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-            doc.finishPage(pdfPage)
-        }
-        saveAndOpenPdf(doc, "Scan_Dokumen_${scanPages.size}Hal")
-    }
-
-    private fun splitCurrentScanPagesToPdf() {
-        if (scanPages.isEmpty()) {
-            Toast.makeText(this, "Belum ada halaman untuk di-split", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val options = arrayOf(
-            "Pisahkan Per Halaman (1 File / Halaman)",
-            "Bagi Dua Bagian (Hal 1..N/2 & Sisanya)"
-        )
         AlertDialog.Builder(this)
-            .setTitle("Split PDF Dokumen")
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    scanPages.forEachIndexed { idx, item ->
-                        val doc = PdfDocument()
-                        val isF4 = item.paperSize == "F4"
-                        val wPt = (21.5f / 2.54f * 72f).toInt()
-                        val hPt = ((if (isF4) 33.0f else 29.7f) / 2.54f * 72f).toInt()
-                        val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, 1).create())
-                        val bmp = renderScanPageOnPaper(item, 1240, if (isF4) 1900 else 1754)
-                        pdfPage.canvas.drawBitmap(bmp, null, RectF(0f, 0f, wPt.toFloat(), hPt.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-                        doc.finishPage(pdfPage)
-                        savePdfSilently(doc, "Split_Hal_${idx + 1}")
-                    }
-                    Toast.makeText(this, "${scanPages.size} file PDF terpisah berhasil disimpan", Toast.LENGTH_LONG).show()
-                } else {
-                    if (scanPages.size < 2) {
-                        Toast.makeText(this, "Minimal butuh 2 halaman untuk dibagi dua", Toast.LENGTH_SHORT).show()
-                        return@setItems
-                    }
-                    val mid = scanPages.size / 2
-                    val part1 = scanPages.subList(0, mid)
-                    val part2 = scanPages.subList(mid, scanPages.size)
-
-                    val doc1 = PdfDocument()
-                    part1.forEachIndexed { i, item ->
-                        val isF4 = item.paperSize == "F4"
-                        val wPt = (21.5f / 2.54f * 72f).toInt()
-                        val hPt = ((if (isF4) 33.0f else 29.7f) / 2.54f * 72f).toInt()
-                        val p = doc1.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, i + 1).create())
-                        p.canvas.drawBitmap(renderScanPageOnPaper(item, 1240, if (isF4) 1900 else 1754), null, RectF(0f, 0f, wPt.toFloat(), hPt.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-                        doc1.finishPage(p)
-                    }
-                    savePdfSilently(doc1, "Split_Bagian1_Hal1_${mid}")
-
-                    val doc2 = PdfDocument()
-                    part2.forEachIndexed { i, item ->
-                        val isF4 = item.paperSize == "F4"
-                        val wPt = (21.5f / 2.54f * 72f).toInt()
-                        val hPt = ((if (isF4) 33.0f else 29.7f) / 2.54f * 72f).toInt()
-                        val p = doc2.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, i + 1).create())
-                        p.canvas.drawBitmap(renderScanPageOnPaper(item, 1240, if (isF4) 1900 else 1754), null, RectF(0f, 0f, wPt.toFloat(), hPt.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-                        doc2.finishPage(p)
-                    }
-                    saveAndOpenPdf(doc2, "Split_Bagian2_Hal${mid + 1}_${scanPages.size}")
-                }
+            .setTitle("Buka Proyek Undangan")
+            .setItems(files.map { it.name }.toTypedArray()) { _, idx ->
+                val obj = JSONObject(files[idx].readText())
+                isUpdatingUndanganFields = true
+                spinnerTemplateBingkai.setSelection(obj.optInt("template", 0))
+                spinnerKategoriUndangan.setSelection(obj.optInt("kategori", 0))
+                etUndKeluargaAtas.setText(obj.optString("keluargaAtas"))
+                etUndJudulAcara.setText(obj.optString("judul"))
+                cbNoSumbangan.isChecked = obj.optBoolean("noSumbangan", true)
+                etUndPembuka.setText(obj.optString("pembuka"))
+                etUndNamaUtama.setText(obj.optString("namaUtama"))
+                etUndSubAgenda2.setText(obj.optString("subAgenda2"))
+                etUndNama2.setText(obj.optString("nama2"))
+                etUndAgenda3.setText(obj.optString("agenda3"))
+                etUndHari.setText(obj.optString("hari"))
+                etUndTanggal.setText(obj.optString("tanggal"))
+                etUndJam.setText(obj.optString("jam"))
+                etUndTempat1.setText(obj.optString("tempat1"))
+                etUndTempat2.setText(obj.optString("tempat2"))
+                etUndKeluargaBawah.setText(obj.optString("keluargaBawah"))
+                isUpdatingUndanganFields = false
+                applyKategoriPreset(obj.optInt("kategori", 0))
+                updateUndanganPreview()
             }
             .show()
     }
 
-    private fun saveScanProjectDialog() {
-        if (scanPages.isEmpty()) {
-            Toast.makeText(this, "Belum ada halaman scan untuk disimpan", Toast.LENGTH_SHORT).show()
+    // =====================================================================
+    // TAB 3: SCAN DOKUMEN ML KIT & EDITOR PDF
+    // =====================================================================
+    private fun setupScanTab() {
+        btnStartMlKitScan.setOnClickListener {
+            val options = GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+            GmsDocumentScanning.getClient(options).getStartScanIntent(this)
+                .addOnSuccessListener { intentSender ->
+                    mlKitScannerLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(intentSender).build())
+                }
+                .addOnFailureListener {
+                    pickScanGalleryLauncher.launch("image/*")
+                }
+        }
+
+        btnImportScanGallery.setOnClickListener { pickScanGalleryLauncher.launch("image/*") }
+        btnImportPdfToScan.setOnClickListener { pickPdfToScanLauncher.launch("application/pdf") }
+
+        btnPrevScanPage.setOnClickListener {
+            if (currentScanIndex > 0) {
+                currentScanIndex--
+                refreshScanPreview()
+            }
+        }
+        btnNextScanPage.setOnClickListener {
+            if (currentScanIndex < scanPages.lastIndex) {
+                currentScanIndex++
+                refreshScanPreview()
+            }
+        }
+
+        spinnerScanFilter.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val page = scanPages.getOrNull(currentScanIndex) ?: return
+                page.filterMode = position
+                refreshScanPreview()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        btnScanRotateLeft.setOnClickListener {
+            val page = scanPages.getOrNull(currentScanIndex) ?: return@setOnClickListener
+            page.rotationDeg = (page.rotationDeg + 270) % 360
+            refreshScanPreview()
+        }
+        btnScanRotateRight.setOnClickListener {
+            val page = scanPages.getOrNull(currentScanIndex) ?: return@setOnClickListener
+            page.rotationDeg = (page.rotationDeg + 90) % 360
+            refreshScanPreview()
+        }
+        btnMovePageUp.setOnClickListener {
+            if (currentScanIndex > 0) {
+                val tmp = scanPages[currentScanIndex - 1]
+                scanPages[currentScanIndex - 1] = scanPages[currentScanIndex]
+                scanPages[currentScanIndex] = tmp
+                currentScanIndex--
+                refreshScanPreview()
+            }
+        }
+        btnMovePageDown.setOnClickListener {
+            if (currentScanIndex in 0 until scanPages.lastIndex) {
+                val tmp = scanPages[currentScanIndex + 1]
+                scanPages[currentScanIndex + 1] = scanPages[currentScanIndex]
+                scanPages[currentScanIndex] = tmp
+                currentScanIndex++
+                refreshScanPreview()
+            }
+        }
+        btnDeleteScanPage.setOnClickListener {
+            if (currentScanIndex in scanPages.indices) {
+                scanPages.removeAt(currentScanIndex)
+                currentScanIndex = if (scanPages.isEmpty()) -1 else min(currentScanIndex, scanPages.lastIndex)
+                refreshScanPreview()
+            }
+        }
+
+        btnSaveProjectScan.setOnClickListener { saveScanPagesAsPng() }
+        btnLoadProjectScan.setOnClickListener { pickScanGalleryLauncher.launch("image/*") }
+        btnSplitPdfScan.setOnClickListener { exportSplitScanPdfs() }
+        btnPrintScanDoc.setOnClickListener { exportMergedScanPdf() }
+    }
+
+    private fun refreshScanPreview() {
+        val page = scanPages.getOrNull(currentScanIndex)
+        if (page == null) {
+            tvScanPageIndicator.text = "Belum ada halaman (0 / 0)"
+            ivPreviewScan.setImageDrawable(null)
             return
         }
-        val input = EditText(this).apply {
-            hint = "Nama proyek scan (misal: Berkas_01)"
+        tvScanPageIndicator.text = "Halaman ${currentScanIndex + 1} / ${scanPages.size}"
+        ivPreviewScan.setImageBitmap(renderScanPageBitmap(page, 1400))
+    }
+
+    private fun renderScanPageBitmap(page: ScanPage, maxDim: Int): Bitmap {
+        val matrix = Matrix().apply { postRotate(page.rotationDeg.toFloat()) }
+        val rotated = Bitmap.createBitmap(page.sourceBitmap, 0, 0, page.sourceBitmap.width, page.sourceBitmap.height, matrix, true)
+        val scale = min(1f, maxDim.toFloat() / max(rotated.width, rotated.height))
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(rotated, (rotated.width * scale).roundToInt(), (rotated.height * scale).roundToInt(), true)
+        } else rotated
+
+        val out = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        when (page.filterMode) {
+            1 -> paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.25f) })
+            2 -> paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+            3 -> paint.colorFilter = ColorMatrixColorFilter(
+                ColorMatrix(
+                    floatArrayOf(
+                        5f, 5f, 5f, 0f, -220f * 3f,
+                        5f, 5f, 5f, 0f, -220f * 3f,
+                        5f, 5f, 5f, 0f, -220f * 3f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
         }
-        AlertDialog.Builder(this)
-            .setTitle("Simpan Proyek Scan")
-            .setView(input)
-            .setPositiveButton("Simpan") { _, _ ->
-                val raw = input.text.toString().trim().ifEmpty { "Scan_${System.currentTimeMillis()}" }
-                val safe = raw.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-                val dir = File(getScanProjectsDir(), safe).apply { mkdirs() }
-                val pagesArr = JSONArray()
-                scanPages.forEachIndexed { idx, page ->
-                    val imgFile = File(dir, "page_$idx.jpg")
-                    FileOutputStream(imgFile).use { fos ->
-                        page.sourceBitmap.compress(Bitmap.CompressFormat.JPEG, 88, fos)
-                    }
-                    pagesArr.put(JSONObject().apply {
-                        put("file", imgFile.name)
-                        put("filter", page.filterType.name)
-                        put("fit", page.fitMode.name)
-                        put("paper", page.paperSize)
-                    })
+        canvas.drawBitmap(scaled, 0f, 0f, paint)
+        return out
+    }
+
+    private fun importPdfPages(uri: Uri) {
+        val tmp = File(cacheDir, "import_${System.currentTimeMillis()}.pdf")
+        contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(tmp).use { output -> input.copyTo(output) }
+        }
+        val pfd = android.os.ParcelFileDescriptor.open(tmp, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(pfd)
+        var added = 0
+        for (i in 0 until renderer.pageCount) {
+            val page = renderer.openPage(i)
+            val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(Color.WHITE)
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+            page.close()
+            scanPages.add(ScanPage(scanIdCounter++, bmp))
+            added++
+        }
+        renderer.close()
+        pfd.close()
+        tmp.delete()
+        if (added > 0) {
+            currentScanIndex = scanPages.size - 1
+            refreshScanPreview()
+            Toast.makeText(this, "$added halaman PDF diimpor", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveScanPagesAsPng() {
+        if (scanPages.isEmpty()) return
+        val dir = File(getExternalFilesDir(null), "AisyPrinting/scans")
+        scanPages.forEachIndexed { i, page ->
+            val bmp = renderScanPageBitmap(page, 1800)
+            FileOutputStream(File(dir, "scan_${System.currentTimeMillis()}_${i + 1}.png")).use {
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        Toast.makeText(this, "${scanPages.size} halaman disimpan ke folder scans", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportMergedScanPdf() {
+        if (scanPages.isEmpty()) return
+        val isF4 = spinnerScanPaperSize.selectedItemPosition == 1
+        val pageW = 595
+        val pageH = if (isF4) 935 else 842
+        val doc = PdfDocument()
+
+        scanPages.forEachIndexed { index, scanPage ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create())
+            val bmp = renderScanPageBitmap(scanPage, 1600)
+            val dst = if (spinnerScanFitMode.selectedItemPosition == 1) {
+                Rect(0, 0, pageW, pageH)
+            } else {
+                val scale = min(pageW.toFloat() / bmp.width, pageH.toFloat() / bmp.height)
+                val dw = (bmp.width * scale).roundToInt()
+                val dh = (bmp.height * scale).roundToInt()
+                val left = (pageW - dw) / 2
+                val top = (pageH - dh) / 2
+                Rect(left, top, left + dw, top + dh)
+            }
+            page.canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            doc.finishPage(page)
+        }
+        savePdfDocument(doc, "Scan_${System.currentTimeMillis()}.pdf", "pdfs")
+    }
+
+    private fun exportSplitScanPdfs() {
+        if (scanPages.isEmpty()) return
+        val isF4 = spinnerScanPaperSize.selectedItemPosition == 1
+        val pageW = 595
+        val pageH = if (isF4) 935 else 842
+        scanPages.forEachIndexed { idx, scanPage ->
+            val doc = PdfDocument()
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
+            val bmp = renderScanPageBitmap(scanPage, 1600)
+            val scale = min(pageW.toFloat() / bmp.width, pageH.toFloat() / bmp.height)
+            val dw = (bmp.width * scale).roundToInt()
+            val dh = (bmp.height * scale).roundToInt()
+            page.canvas.drawBitmap(bmp, null, Rect((pageW - dw) / 2, (pageH - dh) / 2, (pageW + dw) / 2, (pageH + dh) / 2), null)
+            doc.finishPage(page)
+            savePdfDocument(doc, "Split_Hal_${idx + 1}_${System.currentTimeMillis()}.pdf", "pdfs")
+        }
+    }
+
+    // =====================================================================
+    // TAB 4: POLAROID 30x45 CM (25 SLOT 6x9 CM, FOTO 5x7 CM)
+    // =====================================================================
+    private fun setupPolaroidTab() {
+        btnPick25Polaroid.setOnClickListener { pick25PolaroidLauncher.launch("image/*") }
+
+        btnPolaroidRotateLeft.setOnClickListener {
+            val slot = polaroidSlots[selectedPolaroidIndex]
+            slot.rotationDeg = (slot.rotationDeg + 270) % 360
+            renderPolaroidSheetCanvas()
+        }
+        btnPolaroidRotateRight.setOnClickListener {
+            val slot = polaroidSlots[selectedPolaroidIndex]
+            slot.rotationDeg = (slot.rotationDeg + 90) % 360
+            renderPolaroidSheetCanvas()
+        }
+        btnPolaroidResetCrop.setOnClickListener {
+            val slot = polaroidSlots[selectedPolaroidIndex]
+            slot.zoom = 1f
+            slot.panX = 0f
+            slot.panY = 0f
+            renderPolaroidSheetCanvas()
+        }
+        btnPolaroidClearSlot.setOnClickListener {
+            val slot = polaroidSlots[selectedPolaroidIndex]
+            slot.originalBitmap = null
+            slot.rotationDeg = 0
+            slot.zoom = 1f
+            slot.panX = 0f
+            slot.panY = 0f
+            renderPolaroidSheetCanvas()
+        }
+        btnPolaroidCropDialog.setOnClickListener { showPolaroidCropDialog() }
+
+        spinnerPolaroidFilter.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (isUpdatingPolaroidControls) return
+                polaroidSlots[selectedPolaroidIndex].filterMode = position
+                renderPolaroidSheetCanvas()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val listener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (isUpdatingPolaroidControls) return
+                val slot = polaroidSlots[selectedPolaroidIndex]
+                slot.brightness = (seekPolaroidBrightness.progress - 100) * 2.55f
+                slot.contrast = 0.5f + (seekPolaroidContrast.progress / 50f)
+                tvPolaroidBrightnessVal.text = (seekPolaroidBrightness.progress - 100).toString()
+                tvPolaroidContrastVal.text = (seekPolaroidContrast.progress - 50).toString()
+                renderPolaroidSheetCanvas()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        }
+        seekPolaroidBrightness.setOnSeekBarChangeListener(listener)
+        seekPolaroidContrast.setOnSeekBarChangeListener(listener)
+
+        btnPrintPolaroidPdf.setOnClickListener { exportPolaroid30x45Pdf() }
+        selectPolaroidSlot(0)
+    }
+
+    private fun selectPolaroidSlot(index: Int) {
+        selectedPolaroidIndex = index.coerceIn(0, 24)
+        val slot = polaroidSlots[selectedPolaroidIndex]
+        tvPolaroidSelectedSlot.text = "Slot: #${selectedPolaroidIndex + 1} (6x9 / 5x7)"
+
+        isUpdatingPolaroidControls = true
+        spinnerPolaroidFilter.setSelection(slot.filterMode)
+        seekPolaroidBrightness.progress = ((slot.brightness / 2.55f) + 100f).roundToInt().coerceIn(0, 200)
+        seekPolaroidContrast.progress = ((slot.contrast - 0.5f) * 50f).roundToInt().coerceIn(0, 100)
+        tvPolaroidBrightnessVal.text = (seekPolaroidBrightness.progress - 100).toString()
+        tvPolaroidContrastVal.text = (seekPolaroidContrast.progress - 50).toString()
+        isUpdatingPolaroidControls = false
+    }
+
+    private fun renderPolaroidSheetCanvas() {
+        polaroidSheet30x45.removeAllViews()
+        val sheetW = max(polaroidSheet30x45.width, 240)
+        val sheetH = max(polaroidSheet30x45.height, 360)
+        val cols = 5
+        val rows = 5
+        val slotW = sheetW / cols
+        val slotH = sheetH / rows
+
+        for (i in 0 until 25) {
+            val slot = polaroidSlots[i]
+            val r = i / cols
+            val c = i % cols
+
+            val card = FrameLayout(this).apply {
+                setBackgroundColor(Color.WHITE)
+                val border = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.WHITE)
+                    setStroke(if (i == selectedPolaroidIndex) 3 else 1, if (i == selectedPolaroidIndex) Color.parseColor("#D4AF37") else Color.LTGRAY)
                 }
-                val meta = JSONObject().put("pages", pagesArr)
-                FileOutputStream(File(dir, "project.json")).use { it.write(meta.toString(2).toByteArray(Charsets.UTF_8)) }
-                Toast.makeText(this, "Proyek scan tersimpan: $safe", Toast.LENGTH_SHORT).show()
+                background = border
+                setOnClickListener {
+                    selectPolaroidSlot(i)
+                    renderPolaroidSheetCanvas()
+                }
+            }
+
+            val photoIv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                val padX = (slotW * 0.08f).roundToInt()
+                val padTop = (slotH * 0.07f).roundToInt()
+                val padBottom = (slotH * 0.18f).roundToInt()
+                val lp = FrameLayout.LayoutParams(
+                    max(12, slotW - padX * 2),
+                    max(16, slotH - padTop - padBottom)
+                ).apply {
+                    leftMargin = padX
+                    topMargin = padTop
+                }
+                layoutParams = lp
+                slot.originalBitmap?.let { bmp ->
+                    val rot = if (slot.rotationDeg != 0) {
+                        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true)
+                    } else bmp
+                    setImageBitmap(rot)
+                    scaleX = slot.zoom
+                    scaleY = slot.zoom
+                    translationX = slot.panX
+                    translationY = slot.panY
+                    colorFilter = ColorMatrixColorFilter(buildPolaroidMatrix(slot))
+                } ?: setBackgroundColor(Color.parseColor("#ECEFF4"))
+            }
+            card.addView(photoIv)
+
+            val lpCard = FrameLayout.LayoutParams(slotW, slotH).apply {
+                leftMargin = c * slotW
+                topMargin = r * slotH
+            }
+            slot.slotView = card
+            slot.photoView = photoIv
+            polaroidSheet30x45.addView(card, lpCard)
+        }
+    }
+
+    private fun showPolaroidCropDialog() {
+        val slot = polaroidSlots[selectedPolaroidIndex]
+        if (slot.originalBitmap == null) {
+            Toast.makeText(this, "Slot ini belum memiliki foto", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 12)
+        }
+        val zoomSeek = SeekBar(this).apply {
+            max = 200
+            progress = ((slot.zoom - 1f) * 100f).roundToInt().coerceIn(0, 200)
+        }
+        box.addView(TextView(this).apply { text = "Zoom Foto (1.0x - 3.0x)" })
+        box.addView(zoomSeek)
+
+        AlertDialog.Builder(this)
+            .setTitle("Edit Crop Slot #${selectedPolaroidIndex + 1}")
+            .setView(box)
+            .setPositiveButton("Terapkan") { _, _ ->
+                slot.zoom = 1f + (zoomSeek.progress / 100f)
+                renderPolaroidSheetCanvas()
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 
-    private fun openScanProjectDialog() {
-        val dirs = getScanProjectsDir().listFiles { f -> f.isDirectory && File(f, "project.json").exists() }
-            ?.sortedByDescending { it.lastModified() } ?: emptyList()
-        if (dirs.isEmpty()) {
-            Toast.makeText(this, "Belum ada proyek scan tersimpan", Toast.LENGTH_SHORT).show()
-            return
+    private fun exportPolaroid30x45Pdf() {
+        val dpi = when (spinnerPolaroidDpi.selectedItemPosition) {
+            1 -> 450
+            2 -> 600
+            else -> 300
         }
-        val names = dirs.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Buka Proyek Scan")
-            .setItems(names) { _, which ->
-                val dir = dirs[which]
-                val meta = JSONObject(File(dir, "project.json").readText(Charsets.UTF_8))
-                val arr = meta.optJSONArray("pages") ?: JSONArray()
-                scanPages.clear()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val imgFile = File(dir, obj.optString("file", ""))
-                    if (imgFile.exists()) {
-                        val bmp = BitmapFactory.decodeFile(imgFile.absolutePath)
-                        if (bmp != null) {
-                            val fType = runCatching { ScanFilterType.valueOf(obj.optString("filter", "ORIGINAL")) }.getOrDefault(ScanFilterType.ORIGINAL)
-                            val mType = runCatching { ScanFitMode.valueOf(obj.optString("fit", "FIT_CENTER")) }.getOrDefault(ScanFitMode.FIT_CENTER)
-                            val pSize = obj.optString("paper", "A4")
-                            scanPages.add(ScanPageItem(nextScanId++, bmp, fType, mType, pSize))
-                        }
-                    }
+        val pageW = (30.0f / 2.54f * dpi).roundToInt()
+        val pageH = (45.0f / 2.54f * dpi).roundToInt()
+
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+
+        val cols = 5
+        val rows = 5
+        val slotW = pageW / cols
+        val slotH = pageH / rows
+
+        for (i in 0 until 25) {
+            val slot = polaroidSlots[i]
+            val left = (i % cols) * slotW
+            val top = (i / cols) * slotH
+
+            val framePaint = Paint().apply {
+                color = Color.LTGRAY
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+            }
+            canvas.drawRect(left.toFloat(), top.toFloat(), (left + slotW).toFloat(), (top + slotH).toFloat(), framePaint)
+
+            slot.originalBitmap?.let { bmp ->
+                val rot = if (slot.rotationDeg != 0) {
+                    Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true)
+                } else bmp
+                val padX = (slotW * 0.08f).roundToInt()
+                val padTop = (slotH * 0.07f).roundToInt()
+                val padBottom = (slotH * 0.18f).roundToInt()
+                val dst = Rect(left + padX, top + padTop, left + slotW - padX, top + slotH - padBottom)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    colorFilter = ColorMatrixColorFilter(buildPolaroidMatrix(slot))
                 }
-                currentScanIndex = if (scanPages.isEmpty()) -1 else 0
-                updateScanUi()
-                Toast.makeText(this, "Proyek dimuat: ${names[which]}", Toast.LENGTH_SHORT).show()
+                canvas.drawBitmap(rot, null, dst, paint)
             }
-            .show()
-    }
-
-    private fun getScanProjectsDir(): File {
-        val base = getExternalFilesDir(null) ?: filesDir
-        return File(base, "AisyPrinting/ProyekScan").apply { mkdirs() }
+        }
+        doc.finishPage(page)
+        savePdfDocument(doc, "Polaroid_30x45_${System.currentTimeMillis()}.pdf", "pdfs")
     }
 
     // =====================================================================
-    // UTILITAS PDF & BITMAP
+    // UTILITAS GAMBAR & PDF
     // =====================================================================
-    private fun savePdfSilently(doc: PdfDocument, prefix: String): File? {
-        return try {
-            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val fileName = "${prefix}_$ts.pdf"
-            val outFile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir, fileName)
-            } else {
-                val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                File(dl, fileName)
-            }
-            FileOutputStream(outFile).use { doc.writeTo(it) }
-            doc.close()
-            outFile
-        } catch (e: Exception) {
-            doc.close()
-            null
-        }
+    private fun buildColorMatrix(brightness: Float, contrast: Float, saturation: Float): ColorMatrix {
+        val cm = ColorMatrix()
+        cm.setSaturation(saturation)
+        val t = (1f - contrast) / 2f * 255f + brightness
+        val cMatrix = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, t,
+                0f, contrast, 0f, 0f, t,
+                0f, 0f, contrast, 0f, t,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        cm.postConcat(cMatrix)
+        return cm
     }
 
-    private fun saveAndOpenPdf(doc: PdfDocument, prefix: String) {
-        val file = savePdfSilently(doc, prefix)
-        if (file == null) {
-            Toast.makeText(this, "Gagal menyimpan PDF", Toast.LENGTH_SHORT).show()
-            return
+    private fun buildPolaroidMatrix(slot: PolaroidSlotData): ColorMatrix {
+        val base = buildColorMatrix(slot.brightness, slot.contrast, 1f)
+        val extra = ColorMatrix()
+        when (slot.filterMode) {
+            1 -> extra.set(
+                floatArrayOf(
+                    1.12f, 0f, 0f, 0f, 8f,
+                    0f, 1.02f, 0f, 0f, 2f,
+                    0f, 0f, 0.86f, 0f, -6f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            2 -> extra.setSaturation(0f)
+            3 -> extra.setSaturation(1.45f)
         }
-        Toast.makeText(this, "PDF tersimpan: ${file.name}", Toast.LENGTH_LONG).show()
-        try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/pdf")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(intent, "Buka / Cetak PDF"))
-        } catch (_: Exception) {
-        }
+        base.postConcat(extra)
+        return base
     }
 
-    private fun decodeSampledBitmap(uri: Uri, reqWidth: Int, reqHeight: Int): Bitmap? {
+    private fun applyColorMatrixToView(view: ImageView, brightness: Float, contrast: Float, saturation: Float) {
+        view.colorFilter = ColorMatrixColorFilter(buildColorMatrix(brightness, contrast, saturation))
+    }
+
+    private fun decodeBitmapFromUri(uri: Uri, maxDim: Int): Bitmap? {
         return try {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            var inSampleSize = 1
-            while (opts.outWidth / inSampleSize > reqWidth || opts.outHeight / inSampleSize > reqHeight) {
-                inSampleSize *= 2
-            }
-            val decodeOpts = BitmapFactory.Options().apply {
-                this.inSampleSize = inSampleSize.coerceAtLeast(1)
-                preferredConfig = Bitmap.Config.ARGB_8888
-            }
-            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun centerCropBitmap(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
-        val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val scale = max(targetW.toFloat() / src.width.toFloat(), targetH.toFloat() / src.height.toFloat())
-        val drawW = src.width * scale
-        val drawH = src.height * scale
-        val dx = (targetW - drawW) * 0.5f
-        val dy = (targetH - drawH) * 0.5f
-        canvas.drawBitmap(src, null, RectF(dx, dy, dx + drawW, dy + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
-        return out
-    }
+    private fun savePdfDocument(doc: PdfDocument, fileName: String, subDir: String) {
+        val localDir = File(getExternalFilesDir(null), "AisyPrinting/$subDir").apply { mkdirs() }
+        val localFile = File(localDir, fileName)
+        FileOutputStream(localFile).use { doc.writeTo(it) }
+        doc.close()
 
-    private fun dpToPx(dp: Float): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics).toInt().coerceAtLeast(1)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AisyPrinting")
+            }
+            contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { uri ->
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    localFile.inputStream().use { it.copyTo(out) }
+                }
+            }
+        }
+        Toast.makeText(this, "PDF tersimpan: $fileName", Toast.LENGTH_LONG).show()
+    }
 }
+'''
+
+with open("notepad.txt", "w", encoding="utf-8") as f:
+    f.write(main_activity_kt)
+
+print("Saved notepad.txt, lines:", len(main_activity_kt.splitlines()))
