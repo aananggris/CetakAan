@@ -434,15 +434,13 @@ class SuratkuTabController(
 
     private fun editWitnessDialog() {
         val names = (0 until project.witnessCount).map { project.witnessNames.getOrElse(it) { "Saksi ${it + 1}" } }
-        val input = EditText(activity).apply { setText(names.joinToString("
-")) }
+        val input = EditText(activity).apply { setText(names.joinToString("\\n")) }
         AlertDialog.Builder(activity)
             .setTitle("Nama Saksi (1 baris = 1 saksi)")
             .setView(input)
             .setPositiveButton("Simpan") { _, _ ->
                 pushUndo()
-                val lines = input.text.toString().split("
-").map { it.trim() }.filter { it.isNotEmpty() }
+                val lines = input.text.toString().split("\\n").map { it.trim() }.filter { it.isNotEmpty() }
                 for (i in 0 until 7) {
                     project.witnessNames[i] = lines.getOrElse(i) { "Saksi ${i + 1}" }
                 }
@@ -501,8 +499,7 @@ class SuratkuTabController(
         val pageW = 595
         val pageH = 950
         val doc = PdfDocument()
-        val lines = buildDocumentText().split("
-")
+        val lines = buildDocumentText().split("\\n")
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = 11f
@@ -543,8 +540,7 @@ class SuratkuTabController(
             textSize = 22f
         }
         var y = 80f
-        for (line in buildDocumentText().split("
-").take(76)) {
+        for (line in buildDocumentText().split("\\n").take(76)) {
             canvas.drawText(line.take(96), 72f, y, paint)
             y += 25f
         }
