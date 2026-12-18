@@ -1,6 +1,7 @@
 package com.aan.cetakaan
 
 import android.app.Activity
+import android.media.MediaPlayer
 import android.app.AlertDialog
 import android.content.ContentValues
 import android.graphics.*
@@ -37,6 +38,11 @@ class MainActivity : AppCompatActivity() {
 
     private enum class ActiveTab { PHOTO, UNDANGAN, SCAN, POLAROID, SURAT }
     private var currentTab = ActiveTab.PHOTO
+
+    // --- AUDIO LATAR ---
+    private lateinit var btnToggleMusic: Button
+    private var mediaPlayer: MediaPlayer? = null
+    private var isMusicMuted = false
 
     // --- SPLASH OVERLAY ---
     private lateinit var splashOverlay: FrameLayout
@@ -336,7 +342,25 @@ class MainActivity : AppCompatActivity() {
         setupScanTab()
         setupPolaroidTab()
         setupSuratTab()
+        setupMusicPlayer()
         runSplashAnimation()
+    }
+        override fun onPause() {
+        super.onPause()
+        mediaPlayer?.let { mp -> if (mp.isPlaying) mp.pause() }
+    }
+    
+    override fun onResume() {
+        super.onResume()
+        if (!isMusicMuted) {
+            mediaPlayer?.let { mp -> if (!mp.isPlaying) mp.start() }
+        }
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        mediaPlayer?.release()
+        mediaPlayer = null
     }
 
     private fun ensureStorageDirectories() {
@@ -357,6 +381,7 @@ class MainActivity : AppCompatActivity() {
         btnTabScan = findViewById(R.id.btnTabScan)
         btnTabPolaroid = findViewById(R.id.btnTabPolaroid)
         btnTabSurat = findViewById(R.id.btnTabSurat)
+        btnToggleMusic = findViewById(R.id.btnToggleMusic)
 
         layoutTabPhoto = findViewById(R.id.layoutTabPhoto)
         layoutTabUndangan = findViewById(R.id.layoutTabUndangan)
@@ -537,18 +562,53 @@ class MainActivity : AppCompatActivity() {
         if (tab == ActiveTab.SURAT) suratController?.onTabShown()
     }
 
-    private fun runSplashAnimation() {
-        splashOverlay.visibility = View.VISIBLE
-        ivSplashLogo.animate().alpha(1f).setDuration(550).start()
-        tvSplashTitle.animate().alpha(1f).setStartDelay(180).setDuration(550).start()
-        tvSplashSubtitle.animate().alpha(1f).setStartDelay(320).setDuration(550).start()
+    private fun setupMusicPlayer() {
+    mediaPlayer = MediaPlayer.create(this, R.raw.audio_1)?.apply {
+        isLooping = true
+        setVolume(0.45f, 0.45f)
+    }
+    updateMusicButtonIcon()
 
-        Handler(Looper.getMainLooper()).postDelayed({
-            splashOverlay.animate().alpha(0f).setDuration(450).withEndAction {
-                splashOverlay.visibility = View.GONE
-                splashOverlay.alpha = 1f
-            }.start()
-        }, 1700)
+    btnToggleMusic.setOnClickListener {
+        if (!isMusicMuted) {
+            isMusicMuted = true
+            mediaPlayer?.let { mp -> if (mp.isPlaying) mp.pause() }
+        } else {
+            isMusicMuted = false
+            mediaPlayer?.let { mp ->
+                mp.seekTo(0)
+                mp.isLooping = true
+                mp.start()
+            }
+        }
+        updateMusicButtonIcon()
+    }
+}
+
+private fun updateMusicButtonIcon() {
+    btnToggleMusic.text = if (isMusicMuted) "🔇" else "🔊"
+}
+
+private fun runSplashAnimation() {
+    splashOverlay.visibility = View.VISIBLE
+    ivSplashLogo.animate().alpha(1f).setDuration(550).start()
+    tvSplashTitle.animate().alpha(1f).setStartDelay(180).setDuration(550).start()
+    tvSplashSubtitle.animate().alpha(1f).setStartDelay(320).setDuration(550).start()
+
+    if (!isMusicMuted) {
+        mediaPlayer?.let { mp ->
+            mp.seekTo(0)
+            if (!mp.isPlaying) mp.start()
+        }
+    }
+
+    Handler(Looper.getMainLooper()).postDelayed({
+        splashOverlay.animate().alpha(0f).setDuration(450).withEndAction {
+            splashOverlay.visibility = View.GONE
+            splashOverlay.alpha = 1f
+        }.start()
+    }, 2800L)
+}
     }
 
     // =====================================================================
