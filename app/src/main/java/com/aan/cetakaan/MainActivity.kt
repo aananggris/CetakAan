@@ -445,7 +445,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bindSpinner(spinnerDpi, listOf("300 DPI", "450 DPI", "600 DPI"))
-        bindSpinner(spinnerTemplateBingkai, listOf("Bingkai 1 (Emas)", "Bingkai 2 (Hijau)", "Bingkai 3 (Klasik)", "Bingkai Kustom"))
+        bindSpinner(spinnerTemplateBingkai, listOf("Template 1 (Umum / Tahlil)", "Template 2 (Walimatul Ursy)", "Template 3 (Kaligrafi)", "Bingkai Kustom"))
         bindSpinner(
             spinnerKategoriUndangan,
             listOf(
@@ -849,100 +849,166 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun drawSingleInvitationCard(canvas: Canvas, rect: RectF) {
-        val borderColor = when (spinnerTemplateBingkai.selectedItemPosition) {
-            1 -> Color.parseColor("#1B5E20")
-            2 -> Color.parseColor("#3E2723")
+        val tplPos = spinnerTemplateBingkai.selectedItemPosition
+        val bgBitmap: Bitmap? = when (tplPos) {
+            0 -> BitmapFactory.decodeResource(resources, R.drawable.bg_undangan_1)
+            1 -> BitmapFactory.decodeResource(resources, R.drawable.bg_undangan_2)
+            2 -> BitmapFactory.decodeResource(resources, R.drawable.bg_undangan_3)
+            3 -> customFrameBitmap
+            else -> BitmapFactory.decodeResource(resources, R.drawable.bg_undangan_1)
+        }
+
+        if (bgBitmap != null) {
+            canvas.drawBitmap(bgBitmap, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        } else {
+            val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#B8860B")
+                style = Paint.Style.STROKE
+                strokeWidth = 6f
+            }
+            canvas.drawRect(rect, outer)
+        }
+
+        val w = rect.width()
+        val h = rect.height()
+        val cx = rect.centerX()
+        val accentColor = when (tplPos) {
+            0 -> Color.parseColor("#111111")
+            1 -> Color.parseColor("#1F2937")
+            2 -> Color.parseColor("#111111")
             else -> Color.parseColor("#B8860B")
         }
 
-        if (spinnerTemplateBingkai.selectedItemPosition == 3 && customFrameBitmap != null) {
-            canvas.drawBitmap(customFrameBitmap!!, null, rect, null)
-        } else {
-            val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = borderColor
-                style = Paint.Style.STROKE
-                strokeWidth = 8f
+        // Nama Keluarga Atas (Kop Kiri) - hanya untuk Template 1 (area di sebelah tulisan "Keluarga")
+        val keluargaAtas = etUndKeluargaAtas.text.toString().trim()
+        if (keluargaAtas.isNotEmpty() && tplPos == 0) {
+            val kopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = w * 0.028f
+                textAlign = Paint.Align.LEFT
+                typeface = Typeface.DEFAULT_BOLD
             }
-            canvas.drawRect(rect, outer)
-            val inner = RectF(rect.left + 14f, rect.top + 14f, rect.right - 14f, rect.bottom - 14f)
-            canvas.drawRect(inner, outer)
+            canvas.drawText(keluargaAtas, rect.left + w * 0.22f, rect.top + h * 0.095f, kopPaint)
         }
 
-        val cx = rect.centerX()
-        var y = rect.top + 65f
-
-        val kopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = borderColor
-            textSize = 26f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.DEFAULT_BOLD
+        // Area isi kartu (bagian bawah lipatan)
+        var y = when (tplPos) {
+            2 -> rect.top + h * 0.435f // Template 3: di bawah kaligrafi Assalamu'alaikum
+            1 -> rect.top + h * 0.375f // Template 2: area kosong bawah
+            else -> rect.top + h * 0.370f // Template 1: area kosong bawah
         }
-        canvas.drawText(etUndKeluargaAtas.text.toString(), cx, y, kopPaint)
-        y += 46f
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#111111")
-            textSize = 36f
+            color = accentColor
+            textSize = w * 0.044f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
         }
-        canvas.drawText(etUndJudulAcara.text.toString().uppercase(Locale.getDefault()), cx, y, titlePaint)
-        y += 38f
+        val judul = etUndJudulAcara.text.toString().trim()
+        if (judul.isNotEmpty()) {
+            canvas.drawText(judul.uppercase(Locale.getDefault()), cx, y, titlePaint)
+            y += h * 0.036f
+        }
 
         if (cbNoSumbangan.isChecked) {
             val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#B71C1C")
-                textSize = 20f
+                textSize = w * 0.024f
                 textAlign = Paint.Align.CENTER
                 typeface = Typeface.DEFAULT_BOLD
             }
             canvas.drawText("TIDAK MENERIMA SUMBANGAN", cx, y, badgePaint)
-            y += 38f
+            y += h * 0.034f
         }
 
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#222222")
-            textSize = 23f
+            color = Color.parseColor("#111111")
+            textSize = w * 0.028f
             textAlign = Paint.Align.CENTER
         }
         for (line in etUndPembuka.text.toString().split("\n")) {
-            canvas.drawText(line, cx, y, bodyPaint)
-            y += 32f
+            if (line.isNotBlank()) {
+                canvas.drawText(line.trim(), cx, y, bodyPaint)
+                y += h * 0.031f
+            }
         }
-        y += 10f
+        y += h * 0.008f
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = borderColor
-            textSize = 34f
+            color = accentColor
+            textSize = w * 0.041f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
         }
-        canvas.drawText(etUndNamaUtama.text.toString(), cx, y, namePaint)
-        y += 42f
+        canvas.drawText(etUndNamaUtama.text.toString().trim(), cx, y, namePaint)
+        y += h * 0.038f
 
         if (boxSplitAgenda2.visibility == View.VISIBLE && etUndNama2.text.isNotBlank()) {
-            canvas.drawText(etUndSubAgenda2.text.toString(), cx, y, bodyPaint)
-            y += 32f
-            canvas.drawText(etUndNama2.text.toString(), cx, y, namePaint)
-            y += 42f
+            canvas.drawText(etUndSubAgenda2.text.toString().trim(), cx, y, bodyPaint)
+            y += h * 0.030f
+            canvas.drawText(etUndNama2.text.toString().trim(), cx, y, namePaint)
+            y += h * 0.038f
         }
         if (boxSplitAgenda3.visibility == View.VISIBLE && etUndAgenda3.text.isNotBlank()) {
-            canvas.drawText(etUndAgenda3.text.toString(), cx, y, bodyPaint)
-            y += 38f
+            canvas.drawText(etUndAgenda3.text.toString().trim(), cx, y, bodyPaint)
+            y += h * 0.033f
         }
 
-        canvas.drawText("Hari/Tanggal : ${etUndHari.text}, ${etUndTanggal.text}", cx, y, bodyPaint)
-        y += 34f
-        canvas.drawText("Waktu : ${etUndJam.text}", cx, y, bodyPaint)
-        y += 34f
-        canvas.drawText("Tempat : ${etUndTempat1.text}", cx, y, bodyPaint)
-        y += 32f
-        canvas.drawText(etUndTempat2.text.toString(), cx, y, bodyPaint)
-        y += 56f
+        // Detail Hari / Tanggal / Jam / Tempat
+        val leftLabelX = rect.left + w * 0.18f
+        val valueX = rect.left + w * 0.35f
+        val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111111")
+            textSize = w * 0.027f
+            textAlign = Paint.Align.LEFT
+        }
 
-        canvas.drawText("Hormat Kami,", cx, y, bodyPaint)
-        y += 38f
-        canvas.drawText(etUndKeluargaBawah.text.toString(), cx, y, kopPaint)
+        if (tplPos == 0) {
+            // Template 1 sudah punya label "Hari / Tanggal / Jam / Tempat :" di gambarnya
+            val t1ValX = rect.left + w * 0.33f
+            canvas.drawText(etUndHari.text.toString(), t1ValX, rect.top + h * 0.580f, detailPaint)
+            canvas.drawText(etUndTanggal.text.toString(), t1ValX, rect.top + h * 0.606f, detailPaint)
+            canvas.drawText(etUndJam.text.toString(), t1ValX, rect.top + h * 0.631f, detailPaint)
+            canvas.drawText(etUndTempat1.text.toString(), t1ValX, rect.top + h * 0.656f, detailPaint)
+            if (etUndTempat2.text.isNotBlank()) {
+                canvas.drawText(etUndTempat2.text.toString(), t1ValX, rect.top + h * 0.680f, detailPaint)
+            }
+            y = rect.top + h * 0.760f
+        } else {
+            y += h * 0.015f
+            val rows = listOf(
+                "Hari" to etUndHari.text.toString(),
+                "Tanggal" to etUndTanggal.text.toString(),
+                "Jam" to etUndJam.text.toString(),
+                "Tempat" to etUndTempat1.text.toString()
+            )
+            for ((label, value) in rows) {
+                canvas.drawText(label, leftLabelX, y, detailPaint)
+                canvas.drawText(": $value", valueX, y, detailPaint)
+                y += h * 0.032f
+            }
+            if (etUndTempat2.text.isNotBlank()) {
+                canvas.drawText("  ${etUndTempat2.text}", valueX, y, detailPaint)
+                y += h * 0.032f
+            }
+            y += h * 0.035f
+        }
+
+        // Hormat Kami & Keluarga Bawah
+        val footPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111111")
+            textSize = w * 0.028f
+            textAlign = Paint.Align.CENTER
+        }
+        val footBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = w * 0.030f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText("Hormat Kami,", cx, y, footPaint)
+        y += h * 0.034f
+        canvas.drawText(etUndKeluargaBawah.text.toString().trim(), cx, y, footBold)
     }
 
     private fun saveUndanganProjectJson() {
