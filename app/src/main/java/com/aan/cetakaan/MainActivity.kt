@@ -3,8 +3,6 @@ package com.aan.cetakaan
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
-import android.content.Context
-import android.content.Intent
 import android.graphics.*
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -14,26 +12,22 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -437,6 +431,7 @@ class MainActivity : AppCompatActivity() {
                     v.textSize = 11f
                     return v
                 }
+
                 override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val v = super.getDropDownView(position, convertView, parent) as TextView
                     v.setBackgroundColor(Color.parseColor("#1E222B"))
@@ -519,23 +514,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =====================================================================
-    // TAB 1: PAS FOTO A4
+    // TAB 1: PAS FOTO A4 (TERHUBUNG PENUH KE PhotoItemView.kt)
     // =====================================================================
     private fun setupPhotoTab() {
         btnAddPhoto.setOnClickListener { pickPhotoLauncher.launch("image/*") }
 
-        rgSize.setOnCheckedChangeListener { _, _ ->
-            val slot = selectedPhotoSlot ?: return@setOnCheckedChangeListener
-            slot.sizeCm = getSelectedPhotoSizeCm()
+        rgSize.setOnCheckedChangeListener(RadioGroup.OnCheckedChangeListener { _, _ ->
+            val slot = selectedPhotoSlot ?: return@OnCheckedChangeListener
+            val newSize = getSelectedPhotoSizeCm()
+            slot.sizeCm = newSize
+            slot.view.widthMm = newSize.first * 10f
+            slot.view.heightMm = newSize.second * 10f
             layoutPhotoSlotsOnA4()
-        }
+        })
 
         btnBgRed.setOnClickListener { applyPhotoBg("#DB1514") }
         btnBgBlue.setOnClickListener { applyPhotoBg("#0B5ED7") }
         btnBgReset.setOnClickListener { applyPhotoBg(null) }
 
         btnDuplicate.setOnClickListener {
-            val slot = selectedPhotoSlot ?: return@setOnCheckedChangeListener
+            val slot = selectedPhotoSlot ?: return@setOnClickListener
             addPhotoSlot(slot.originalBitmap, slot.sizeCm, slot.bgColorHex)
         }
 
@@ -550,6 +548,7 @@ class MainActivity : AppCompatActivity() {
             a4Paper.removeView(slot.view)
             photoSlots.remove(slot)
             selectedPhotoSlot = photoSlots.lastOrNull()
+            updatePhotoSelectionBorders()
             layoutPhotoSlotsOnA4()
         }
 
@@ -561,14 +560,24 @@ class MainActivity : AppCompatActivity() {
                 slot.contrast = 0.5f + (seekContrast.progress / 50f)
                 slot.saturation = seekSaturation.progress / 100f
                 tvBrightnessVal.text = (seekBrightness.progress - 100).toString()
-                applyColorMatrixToView(slot.view, slot.brightness, slot.contrast, slot.saturation)
+
+                slot.view.brightness = slot.brightness
+                slot.view.contrast = slot.contrast
+                slot.view.saturation = slot.saturation
+                slot.view.applyFilters()
+                slot.currentBitmap = slot.view.getCurrentBitmap() ?: slot.originalBitmap
             }
+
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         }
         seekBrightness.setOnSeekBarChangeListener(sliderListener)
         seekContrast.setOnSeekBarChangeListener(sliderListener)
         seekSaturation.setOnSeekBarChangeListener(sliderListener)
+
+        cbCutGuide.setOnCheckedChangeListener { _, _ ->
+            layoutPhotoSlotsOnA4()
+        }
 
         btnPrint.setOnClickListener { exportA4PhotoPdf() }
     }
@@ -583,14 +592,13 @@ class MainActivity : AppCompatActivity() {
         val bmp = decodeBitmapFromUri(uri, 1600) ?: return
         addPhotoSlot(bmp, getSelectedPhotoSizeCm(), null)
     }
-private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: String?) {
-        val widthMm = sizeCm.first * 10f
-        val heightMm = sizeCm.second * 10f
+
+    private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: String?) {
         val itemView = PhotoItemView(
             context = this,
             originalBitmap = bitmap,
-            widthMm = widthMm,
-            heightMm = heightMm
+            widthMm = sizeCm.first * 10f,
+            heightMm = sizeCm.second * 10f
         )
         val slot = PhotoSlot(
             id = photoIdCounter++,
@@ -600,32 +608,57 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
             sizeCm = sizeCm,
             bgColorHex = bgHex
         )
-        itemView.setOnClickListener { selectPhotoSlot(slot) }
+        itemView.setOnSelectListener {
+            selectPhotoSlot(slot)
+        }
         photoSlots.add(slot)
         a4Paper.addView(itemView)
+        if (bgHex != null) {
+            itemView.bgColor = Color.parseColor(bgHex)
+            itemView.setBackgroundColor(Color.parseColor(bgHex))
+        }
         selectPhotoSlot(slot)
         layoutPhotoSlotsOnA4()
     }
 
     private fun selectPhotoSlot(slot: PhotoSlot) {
         selectedPhotoSlot = slot
+        updatePhotoSelectionBorders()
+
         isUpdatingPhotoSliders = true
         seekBrightness.progress = ((slot.brightness / 2.55f) + 100f).roundToInt().coerceIn(0, 200)
         seekContrast.progress = ((slot.contrast - 0.5f) * 50f).roundToInt().coerceIn(0, 100)
         seekSaturation.progress = (slot.saturation * 100f).roundToInt().coerceIn(0, 200)
         tvBrightnessVal.text = (seekBrightness.progress - 100).toString()
         isUpdatingPhotoSliders = false
-        applyColorMatrixToView(slot.view, slot.brightness, slot.contrast, slot.saturation)
+
+        slot.view.brightness = slot.brightness
+        slot.view.contrast = slot.contrast
+        slot.view.saturation = slot.saturation
+        slot.view.applyFilters()
+        slot.currentBitmap = slot.view.getCurrentBitmap() ?: slot.originalBitmap
+    }
+
+    private fun updatePhotoSelectionBorders() {
+        val selId = selectedPhotoSlot?.id
+        for (s in photoSlots) {
+            s.view.setSelectedState(s.id == selId)
+        }
     }
 
     private fun applyPhotoBg(hex: String?) {
         val slot = selectedPhotoSlot ?: return
         slot.bgColorHex = hex
         if (hex == null) {
+            slot.view.resetBackground()
             slot.view.setBackgroundColor(Color.TRANSPARENT)
         } else {
-            slot.view.setBackgroundColor(Color.parseColor(hex))
+            val c = Color.parseColor(hex)
+            slot.view.bgColor = c
+            slot.view.setBackgroundColor(c)
         }
+        slot.view.applyFilters()
+        slot.currentBitmap = slot.view.getCurrentBitmap() ?: slot.originalBitmap
     }
 
     private fun layoutPhotoSlotsOnA4(forceGrid: Boolean = false) {
@@ -640,7 +673,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
             val wPx = ((slot.sizeCm.first / 21.0f) * paperW).roundToInt().coerceAtLeast(36)
             val hPx = ((slot.sizeCm.second / 29.7f) * paperH).roundToInt().coerceAtLeast(48)
 
-            if (curX + wPx + margin > paperW || forceGrid && curX + wPx + margin > paperW) {
+            if (curX + wPx + margin > paperW || (forceGrid && curX + wPx + margin > paperW)) {
                 curX = margin
                 curY += rowHeight + 6
                 rowHeight = 0
@@ -649,6 +682,8 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
             lp.leftMargin = curX
             lp.topMargin = curY
             slot.view.layoutParams = lp
+            slot.view.x = curX.toFloat()
+            slot.view.y = curY.toFloat()
             slot.view.setBackgroundColor(
                 if (slot.bgColorHex != null) Color.parseColor(slot.bgColorHex) else Color.TRANSPARENT
             )
@@ -699,10 +734,9 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 val bgPaint = Paint().apply { color = Color.parseColor(slot.bgColorHex) }
                 canvas.drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), bgPaint)
             }
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(buildColorMatrix(slot.brightness, slot.contrast, slot.saturation))
-            }
-            canvas.drawBitmap(slot.originalBitmap, null, Rect(x, y, x + w, y + h), paint)
+            val bmpToDraw = slot.view.getCurrentBitmap() ?: slot.originalBitmap
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(bmpToDraw, null, Rect(x, y, x + w, y + h), paint)
             if (cbCutGuide.isChecked) {
                 val guide = Paint().apply {
                     color = Color.DKGRAY
@@ -741,6 +775,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 updateUndanganPreview()
             }
+
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
@@ -749,6 +784,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 applyKategoriPreset(position)
                 updateUndanganPreview()
             }
+
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
@@ -982,7 +1018,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 .build()
             GmsDocumentScanning.getClient(options).getStartScanIntent(this)
                 .addOnSuccessListener { intentSender ->
-                    mlKitScannerLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(intentSender).build())
+                    mlKitScannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
                 }
                 .addOnFailureListener {
                     pickScanGalleryLauncher.launch("image/*")
@@ -1011,6 +1047,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 page.filterMode = position
                 refreshScanPreview()
             }
+
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
@@ -1069,10 +1106,14 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
 
     private fun renderScanPageBitmap(page: ScanPage, maxDim: Int): Bitmap {
         val matrix = Matrix().apply { postRotate(page.rotationDeg.toFloat()) }
-        val rotated = Bitmap.createBitmap(page.sourceBitmap, 0, 0, page.sourceBitmap.width, page.sourceBitmap.height, matrix, true)
+        val rotated = Bitmap.createBitmap(
+            page.sourceBitmap, 0, 0, page.sourceBitmap.width, page.sourceBitmap.height, matrix, true
+        )
         val scale = min(1f, maxDim.toFloat() / max(rotated.width, rotated.height))
         val scaled = if (scale < 1f) {
-            Bitmap.createScaledBitmap(rotated, (rotated.width * scale).roundToInt(), (rotated.height * scale).roundToInt(), true)
+            Bitmap.createScaledBitmap(
+                rotated, (rotated.width * scale).roundToInt(), (rotated.height * scale).roundToInt(), true
+            )
         } else rotated
 
         val out = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
@@ -1101,7 +1142,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
         contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(tmp).use { output -> input.copyTo(output) }
         }
-        val pfd = android.os.ParcelFileDescriptor.open(tmp, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        val pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
         var added = 0
         for (i in 0 until renderer.pageCount) {
@@ -1173,7 +1214,9 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
             val scale = min(pageW.toFloat() / bmp.width, pageH.toFloat() / bmp.height)
             val dw = (bmp.width * scale).roundToInt()
             val dh = (bmp.height * scale).roundToInt()
-            page.canvas.drawBitmap(bmp, null, Rect((pageW - dw) / 2, (pageH - dh) / 2, (pageW + dw) / 2, (pageH + dh) / 2), null)
+            page.canvas.drawBitmap(
+                bmp, null, Rect((pageW - dw) / 2, (pageH - dh) / 2, (pageW + dw) / 2, (pageH + dh) / 2), null
+            )
             doc.finishPage(page)
             savePdfDocument(doc, "Split_Hal_${idx + 1}_${System.currentTimeMillis()}.pdf", "pdfs")
         }
@@ -1219,6 +1262,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 polaroidSlots[selectedPolaroidIndex].filterMode = position
                 renderPolaroidSheetCanvas()
             }
+
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
@@ -1232,6 +1276,7 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 tvPolaroidContrastVal.text = (seekPolaroidContrast.progress - 50).toString()
                 renderPolaroidSheetCanvas()
             }
+
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         }
@@ -1274,7 +1319,10 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 setBackgroundColor(Color.WHITE)
                 val border = android.graphics.drawable.GradientDrawable().apply {
                     setColor(Color.WHITE)
-                    setStroke(if (i == selectedPolaroidIndex) 3 else 1, if (i == selectedPolaroidIndex) Color.parseColor("#D4AF37") else Color.LTGRAY)
+                    setStroke(
+                        if (i == selectedPolaroidIndex) 3 else 1,
+                        if (i == selectedPolaroidIndex) Color.parseColor("#D4AF37") else Color.LTGRAY
+                    )
                 }
                 background = border
                 setOnClickListener {
@@ -1298,7 +1346,10 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
                 layoutParams = lp
                 slot.originalBitmap?.let { bmp ->
                     val rot = if (slot.rotationDeg != 0) {
-                        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true)
+                        Bitmap.createBitmap(
+                            bmp, 0, 0, bmp.width, bmp.height,
+                            Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true
+                        )
                     } else bmp
                     setImageBitmap(rot)
                     scaleX = slot.zoom
@@ -1381,7 +1432,10 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
 
             slot.originalBitmap?.let { bmp ->
                 val rot = if (slot.rotationDeg != 0) {
-                    Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true)
+                    Bitmap.createBitmap(
+                        bmp, 0, 0, bmp.width, bmp.height,
+                        Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true
+                    )
                 } else bmp
                 val padX = (slotW * 0.08f).roundToInt()
                 val padTop = (slotH * 0.07f).roundToInt()
@@ -1433,10 +1487,6 @@ private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: Stri
         }
         base.postConcat(extra)
         return base
-    }
-
-    private fun applyColorMatrixToView(view: ImageView, brightness: Float, contrast: Float, saturation: Float) {
-        view.colorFilter = ColorMatrixColorFilter(buildColorMatrix(brightness, contrast, saturation))
     }
 
     private fun decodeBitmapFromUri(uri: Uri, maxDim: Int): Bitmap? {
