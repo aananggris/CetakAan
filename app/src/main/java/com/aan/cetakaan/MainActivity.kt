@@ -583,10 +583,15 @@ class MainActivity : AppCompatActivity() {
         val bmp = decodeBitmapFromUri(uri, 1600) ?: return
         addPhotoSlot(bmp, getSelectedPhotoSizeCm(), null)
     }
-
-    private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: String?) {
-        val itemView = PhotoItemView(this)
-        itemView.setImageBitmap(bitmap)
+private fun addPhotoSlot(bitmap: Bitmap, sizeCm: Pair<Float, Float>, bgHex: String?) {
+        val widthMm = sizeCm.first * 10f
+        val heightMm = sizeCm.second * 10f
+        val itemView = PhotoItemView(
+            context = this,
+            originalBitmap = bitmap,
+            widthMm = widthMm,
+            heightMm = heightMm
+        )
         val slot = PhotoSlot(
             id = photoIdCounter++,
             view = itemView,
