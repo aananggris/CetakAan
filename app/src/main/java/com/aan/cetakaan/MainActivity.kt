@@ -187,6 +187,7 @@ class MainActivity : AppCompatActivity() {
         var zoom: Float = 1f,
         var panX: Float = 0f,
         var panY: Float = 0f,
+        var cropRect: RectF = RectF(0f, 0f, 1f, 1f),
         var slotView: FrameLayout? = null,
         var photoView: ImageView? = null
     )
@@ -266,6 +267,30 @@ class MainActivity : AppCompatActivity() {
         uri?.let { importPdfPages(it) }
     }
 
+    private var pendingSinglePolaroidIndex: Int = -1
+
+    private val pickSinglePolaroidLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val targetIdx = pendingSinglePolaroidIndex
+        pendingSinglePolaroidIndex = -1
+        if (uri != null && targetIdx in 0..24) {
+            val bmp = decodeBitmapFromUri(uri, 1800)
+            if (bmp != null) {
+                val slot = polaroidSlots[targetIdx]
+                slot.originalBitmap = bmp
+                slot.rotationDeg = 0
+                slot.zoom = 1f
+                slot.panX = 0f
+                slot.panY = 0f
+                slot.cropRect = RectF(0f, 0f, 1f, 1f)
+                selectPolaroidSlot(targetIdx)
+                renderPolaroidSheetCanvas()
+                Toast.makeText(this, "Foto slot #${targetIdx + 1} berhasil diupload", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private val pick25PolaroidLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
@@ -282,6 +307,7 @@ class MainActivity : AppCompatActivity() {
                     slot.zoom = 1f
                     slot.panX = 0f
                     slot.panY = 0f
+                    slot.cropRect = RectF(0f, 0f, 1f, 1f)
                     filled++
                 }
                 targetIdx++
@@ -1291,7 +1317,12 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     // TAB 4: POLAROID 30x45 CM (25 SLOT 6x9 CM, FOTO 5x7 CM)
     // =====================================================================
+    private var sheetZoom = 1f
+    private var sheetPanX = 0f
+    private var sheetPanY = 0f
+
     private fun setupPolaroidTab() {
+        setupPolaroidSheetPinchZoom()
         btnPick25Polaroid.setOnClickListener { pick25PolaroidLauncher.launch("image/*") }
 
         btnPolaroidRotateLeft.setOnClickListener {
@@ -1309,6 +1340,7 @@ class MainActivity : AppCompatActivity() {
             slot.zoom = 1f
             slot.panX = 0f
             slot.panY = 0f
+            slot.cropRect = RectF(0f, 0f, 1f, 1f)
             renderPolaroidSheetCanvas()
         }
         btnPolaroidClearSlot.setOnClickListener {
@@ -1318,6 +1350,7 @@ class MainActivity : AppCompatActivity() {
             slot.zoom = 1f
             slot.panX = 0f
             slot.panY = 0f
+            slot.cropRect = RectF(0f, 0f, 1f, 1f)
             renderPolaroidSheetCanvas()
         }
         btnPolaroidCropDialog.setOnClickListener { showPolaroidCropDialog() }
@@ -1367,6 +1400,90 @@ class MainActivity : AppCompatActivity() {
         isUpdatingPolaroidControls = false
     }
 
+    private fun setupPolaroidSheetPinchZoom() {
+        val scaleDetector = android.view.ScaleGestureDetector(
+            this,
+            object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                    sheetZoom = (sheetZoom * detector.scaleFactor).coerceIn(1f, 4f)
+                    applyPolaroidSheetTransform()
+                    return true
+                }
+            }
+        )
+        var lastX = 0f
+        var lastY = 0f
+        var isDragging = false
+
+        polaroidCanvasContainer.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x
+                    lastY = event.y
+                    isDragging = sheetZoom > 1.02f
+                }
+                android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                    isDragging = false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount == 1 && sheetZoom > 1.02f) {
+                        if (!isDragging) {
+                            lastX = event.x
+                            lastY = event.y
+                            isDragging = true
+                        }
+                        val dx = event.x - lastX
+                        val dy = event.y - lastY
+                        val maxX = (polaroidSheet30x45.width * (sheetZoom - 1f)) * 0.65f
+                        val maxY = (polaroidSheet30x45.height * (sheetZoom - 1f)) * 0.65f
+                        sheetPanX = (sheetPanX + dx).coerceIn(-maxX, maxX)
+                        sheetPanY = (sheetPanY + dy).coerceIn(-maxY, maxY)
+                        lastX = event.x
+                        lastY = event.y
+                        applyPolaroidSheetTransform()
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                    if (sheetZoom <= 1.02f) {
+                        sheetZoom = 1f
+                        sheetPanX = 0f
+                        sheetPanY = 0f
+                        applyPolaroidSheetTransform()
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun applyPolaroidSheetTransform() {
+        polaroidSheet30x45.pivotX = polaroidSheet30x45.width / 2f
+        polaroidSheet30x45.pivotY = polaroidSheet30x45.height / 2f
+        polaroidSheet30x45.scaleX = sheetZoom
+        polaroidSheet30x45.scaleY = sheetZoom
+        polaroidSheet30x45.translationX = sheetPanX
+        polaroidSheet30x45.translationY = sheetPanY
+    }
+
+    private fun getCroppedPolaroidBitmap(slot: PolaroidSlotData): Bitmap? {
+        val raw = slot.originalBitmap ?: return null
+        val rotated = if (slot.rotationDeg != 0) {
+            Bitmap.createBitmap(
+                raw, 0, 0, raw.width, raw.height,
+                Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true
+            )
+        } else raw
+
+        val r = slot.cropRect
+        val left = (r.left * rotated.width).roundToInt().coerceIn(0, rotated.width - 1)
+        val top = (r.top * rotated.height).roundToInt().coerceIn(0, rotated.height - 1)
+        val right = (r.right * rotated.width).roundToInt().coerceIn(left + 1, rotated.width)
+        val bottom = (r.bottom * rotated.height).roundToInt().coerceIn(top + 1, rotated.height)
+        return Bitmap.createBitmap(rotated, left, top, right - left, bottom - top)
+    }
+
     private fun renderPolaroidSheetCanvas() {
         polaroidSheet30x45.removeAllViews()
         val sheetW = max(polaroidSheet30x45.width, 240)
@@ -1394,6 +1511,13 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     selectPolaroidSlot(i)
                     renderPolaroidSheetCanvas()
+                    showPolaroidSlotActionDialog(i)
+                }
+                setOnLongClickListener {
+                    selectPolaroidSlot(i)
+                    renderPolaroidSheetCanvas()
+                    showPolaroidCropDialog()
+                    true
                 }
             }
 
@@ -1410,22 +1534,33 @@ class MainActivity : AppCompatActivity() {
                     topMargin = padTop
                 }
                 layoutParams = lp
-                slot.originalBitmap?.let { bmp ->
-                    val rot = if (slot.rotationDeg != 0) {
-                        Bitmap.createBitmap(
-                            bmp, 0, 0, bmp.width, bmp.height,
-                            Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true
-                        )
-                    } else bmp
-                    setImageBitmap(rot)
-                    scaleX = slot.zoom
-                    scaleY = slot.zoom
-                    translationX = slot.panX
-                    translationY = slot.panY
+                val cropped = getCroppedPolaroidBitmap(slot)
+                if (cropped != null) {
+                    setImageBitmap(cropped)
                     colorFilter = ColorMatrixColorFilter(buildPolaroidMatrix(slot))
-                } ?: setBackgroundColor(Color.parseColor("#ECEFF4"))
+                } else {
+                    setBackgroundColor(Color.parseColor("#ECEFF4"))
+                }
             }
             card.addView(photoIv)
+
+            if (slot.originalBitmap == null) {
+                val plusBadge = TextView(this).apply {
+                    text = "+"
+                    setTextColor(Color.parseColor("#374151"))
+                    textSize = 18f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundColor(Color.parseColor("#33FFFFFF"))
+                }
+                card.addView(
+                    plusBadge,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
 
             val lpCard = FrameLayout.LayoutParams(slotW, slotH).apply {
                 leftMargin = c * slotW
@@ -1435,30 +1570,269 @@ class MainActivity : AppCompatActivity() {
             slot.photoView = photoIv
             polaroidSheet30x45.addView(card, lpCard)
         }
+        applyPolaroidSheetTransform()
+    }
+
+    private fun pickSinglePolaroidPhoto(index: Int) {
+        pendingSinglePolaroidIndex = index.coerceIn(0, 24)
+        pickSinglePolaroidLauncher.launch("image/*")
+    }
+
+    private fun showPolaroidSlotActionDialog(index: Int) {
+        val slot = polaroidSlots[index]
+        val hasPhoto = slot.originalBitmap != null
+        val title = "Slot #${index + 1} (6x9 / 5x7)"
+
+        if (!hasPhoto) {
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("Kolom ini masih kosong. Upload foto langsung?")
+                .setPositiveButton("Upload Foto") { _, _ -> pickSinglePolaroidPhoto(index) }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
+
+        val options = arrayOf(
+            "Ubah / Ganti Foto",
+            "Crop & Geser Foto",
+            "Putar 90° Searah Jarum Jam",
+            "Reset Crop & Zoom",
+            "Kosongkan Slot"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> pickSinglePolaroidPhoto(index)
+                    1 -> showPolaroidCropDialog()
+                    2 -> {
+                        slot.rotationDeg = (slot.rotationDeg + 90) % 360
+                        renderPolaroidSheetCanvas()
+                    }
+                    3 -> {
+                        slot.zoom = 1f
+                        slot.panX = 0f
+                        slot.panY = 0f
+                        slot.cropRect = RectF(0f, 0f, 1f, 1f)
+                        renderPolaroidSheetCanvas()
+                    }
+                    4 -> {
+                        slot.originalBitmap = null
+                        slot.rotationDeg = 0
+                        slot.zoom = 1f
+                        slot.panX = 0f
+                        slot.panY = 0f
+                        slot.cropRect = RectF(0f, 0f, 1f, 1f)
+                        renderPolaroidSheetCanvas()
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
     }
 
     private fun showPolaroidCropDialog() {
         val slot = polaroidSlots[selectedPolaroidIndex]
-        if (slot.originalBitmap == null) {
+        val raw = slot.originalBitmap
+        if (raw == null) {
             Toast.makeText(this, "Slot ini belum memiliki foto", Toast.LENGTH_SHORT).show()
             return
         }
-        val box = LinearLayout(this).apply {
+
+        val rotated = if (slot.rotationDeg != 0) {
+            Bitmap.createBitmap(
+                raw, 0, 0, raw.width, raw.height,
+                Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true
+            )
+        } else raw
+
+        val targetRatio = 5f / 7f // rasio foto polaroid 5x7 cm
+        val workingCrop = RectF(slot.cropRect)
+
+        val cropView = object : View(this) {
+            private var imgRect = RectF()
+            private var activeHandle = -1 // 0=move, 1=TL, 2=TR, 3=BL, 4=BR
+            private var lastTouchX = 0f
+            private var lastTouchY = 0f
+            private val dimPaint = Paint().apply { color = Color.parseColor("#99000000") }
+            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#D4AF37")
+                style = Paint.Style.STROKE
+                strokeWidth = 5f
+            }
+            private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#AAFFFFFF")
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+            }
+            private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            }
+            private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                val pad = 28f
+                val availW = max(100f, w - pad * 2)
+                val availH = max(100f, h - pad * 2)
+                val bmpRatio = rotated.width.toFloat() / rotated.height.toFloat()
+                if (bmpRatio > availW / availH) {
+                    val drawH = availW / bmpRatio
+                    val top = (h - drawH) / 2f
+                    imgRect.set(pad, top, w - pad, top + drawH)
+                } else {
+                    val drawW = availH * bmpRatio
+                    val left = (w - drawW) / 2f
+                    imgRect.set(left, pad, left + drawW, h - pad)
+                }
+            }
+
+            private fun getCropScreenRect(): RectF {
+                return RectF(
+                    imgRect.left + workingCrop.left * imgRect.width(),
+                    imgRect.top + workingCrop.top * imgRect.height(),
+                    imgRect.left + workingCrop.right * imgRect.width(),
+                    imgRect.top + workingCrop.bottom * imgRect.height()
+                )
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                canvas.drawColor(Color.parseColor("#14171D"))
+                canvas.drawBitmap(rotated, null, imgRect, bmpPaint)
+
+                val cr = getCropScreenRect()
+                // Gelapkan area luar crop
+                canvas.drawRect(imgRect.left, imgRect.top, imgRect.right, cr.top, dimPaint)
+                canvas.drawRect(imgRect.left, cr.bottom, imgRect.right, imgRect.bottom, dimPaint)
+                canvas.drawRect(imgRect.left, cr.top, cr.left, cr.bottom, dimPaint)
+                canvas.drawRect(cr.right, cr.top, imgRect.right, cr.bottom, dimPaint)
+
+                // Grid 3x3
+                for (k in 1..2) {
+                    val gx = cr.left + cr.width() * k / 3f
+                    val gy = cr.top + cr.height() * k / 3f
+                    canvas.drawLine(gx, cr.top, gx, cr.bottom, gridPaint)
+                    canvas.drawLine(cr.left, gy, cr.right, gy, gridPaint)
+                }
+                canvas.drawRect(cr, borderPaint)
+
+                // Handle sudut
+                val hs = 18f
+                listOf(
+                    cr.left to cr.top,
+                    cr.right to cr.top,
+                    cr.left to cr.bottom,
+                    cr.right to cr.bottom
+                ).forEach { (hx, hy) ->
+                    canvas.drawRect(hx - hs, hy - hs, hx + hs, hy + hs, handlePaint)
+                }
+            }
+
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                val cr = getCropScreenRect()
+                val hitR = 48f
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        lastTouchX = event.x
+                        lastTouchY = event.y
+                        activeHandle = when {
+                            kotlin.math.hypot(event.x - cr.left, event.y - cr.top) < hitR -> 1
+                            kotlin.math.hypot(event.x - cr.right, event.y - cr.top) < hitR -> 2
+                            kotlin.math.hypot(event.x - cr.left, event.y - cr.bottom) < hitR -> 3
+                            kotlin.math.hypot(event.x - cr.right, event.y - cr.bottom) < hitR -> 4
+                            cr.contains(event.x, event.y) -> 0
+                            else -> -1
+                        }
+                        return activeHandle != -1
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.x - lastTouchX) / imgRect.width()
+                        val dy = (event.y - lastTouchY) / imgRect.height()
+                        lastTouchX = event.x
+                        lastTouchY = event.y
+
+                        when (activeHandle) {
+                            0 -> {
+                                val w = workingCrop.width()
+                                val h = workingCrop.height()
+                                val nl = (workingCrop.left + dx).coerceIn(0f, 1f - w)
+                                val nt = (workingCrop.top + dy).coerceIn(0f, 1f - h)
+                                workingCrop.set(nl, nt, nl + w, nt + h)
+                            }
+                            1, 2, 3, 4 -> {
+                                val delta = max(dx, dy)
+                                val minSize = 0.15f
+                                var nl = workingCrop.left
+                                var nt = workingCrop.top
+                                var nr = workingCrop.right
+                                var nb = workingCrop.bottom
+                                when (activeHandle) {
+                                    1 -> { nl += delta; nt += delta }
+                                    2 -> { nr += delta; nt -= delta }
+                                    3 -> { nl -= delta; nb += delta }
+                                    4 -> { nr += delta; nb += delta }
+                                }
+                                nl = nl.coerceIn(0f, nr - minSize)
+                                nt = nt.coerceIn(0f, nb - minSize)
+                                nr = nr.coerceIn(nl + minSize, 1f)
+                                nb = nb.coerceIn(nt + minSize, 1f)
+                                workingCrop.set(nl, nt, nr, nb)
+                            }
+                        }
+                        invalidate()
+                        return true
+                    }
+                }
+                return super.onTouchEvent(event)
+            }
+        }
+
+        val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 24, 40, 12)
+            setPadding(16, 12, 16, 12)
         }
-        val zoomSeek = SeekBar(this).apply {
-            max = 200
-            progress = ((slot.zoom - 1f) * 100f).roundToInt().coerceIn(0, 200)
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnRatio5x7 = Button(this).apply {
+            text = "Rasio 5x7"
+            setOnClickListener {
+                val imgRatio = rotated.width.toFloat() / rotated.height.toFloat()
+                if (imgRatio > targetRatio) {
+                    val normW = (targetRatio / imgRatio).coerceIn(0.15f, 1f)
+                    val offset = (1f - normW) / 2f
+                    workingCrop.set(offset, 0f, offset + normW, 1f)
+                } else {
+                    val normH = (imgRatio / targetRatio).coerceIn(0.15f, 1f)
+                    val offset = (1f - normH) / 2f
+                    workingCrop.set(0f, offset, 1f, offset + normH)
+                }
+                cropView.invalidate()
+            }
         }
-        box.addView(TextView(this).apply { text = "Zoom Foto (1.0x - 3.0x)" })
-        box.addView(zoomSeek)
+        val btnFull = Button(this).apply {
+            text = "Full Foto"
+            setOnClickListener {
+                workingCrop.set(0f, 0f, 1f, 1f)
+                cropView.invalidate()
+            }
+        }
+        btnRow.addView(btnRatio5x7)
+        btnRow.addView(btnFull)
+
+        cropView.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.55f).roundToInt()
+        )
+        container.addView(btnRow)
+        container.addView(cropView)
 
         AlertDialog.Builder(this)
-            .setTitle("Edit Crop Slot #${selectedPolaroidIndex + 1}")
-            .setView(box)
-            .setPositiveButton("Terapkan") { _, _ ->
-                slot.zoom = 1f + (zoomSeek.progress / 100f)
+            .setTitle("Crop & Geser Slot #${selectedPolaroidIndex + 1} (Tarik sudut / geser kotak)")
+            .setView(container)
+            .setPositiveButton("Terapkan Crop") { _, _ ->
+                slot.cropRect.set(workingCrop)
                 renderPolaroidSheetCanvas()
             }
             .setNegativeButton("Batal", null)
@@ -1496,13 +1870,8 @@ class MainActivity : AppCompatActivity() {
             }
             canvas.drawRect(left.toFloat(), top.toFloat(), (left + slotW).toFloat(), (top + slotH).toFloat(), framePaint)
 
-            slot.originalBitmap?.let { bmp ->
-                val rot = if (slot.rotationDeg != 0) {
-                    Bitmap.createBitmap(
-                        bmp, 0, 0, bmp.width, bmp.height,
-                        Matrix().apply { postRotate(slot.rotationDeg.toFloat()) }, true
-                    )
-                } else bmp
+            val cropped = getCroppedPolaroidBitmap(slot)
+            if (cropped != null) {
                 val padX = (slotW * 0.08f).roundToInt()
                 val padTop = (slotH * 0.07f).roundToInt()
                 val padBottom = (slotH * 0.18f).roundToInt()
@@ -1510,7 +1879,7 @@ class MainActivity : AppCompatActivity() {
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                     colorFilter = ColorMatrixColorFilter(buildPolaroidMatrix(slot))
                 }
-                canvas.drawBitmap(rot, null, dst, paint)
+                canvas.drawBitmap(cropped, null, dst, paint)
             }
         }
         doc.finishPage(page)
