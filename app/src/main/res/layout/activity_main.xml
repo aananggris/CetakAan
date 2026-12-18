@@ -1341,11 +1341,3 @@
                 android:textSize="12sp" />
         </LinearLayout>
     </FrameLayout>
-
-</FrameLayout>
-'''
-
-with open("notepad.txt", "w", encoding="utf-8") as f:
-    f.write(activity_main_xml)
-
-print("Saved notepad.txt, lines:", len(activity_main_xml.splitlines()))
