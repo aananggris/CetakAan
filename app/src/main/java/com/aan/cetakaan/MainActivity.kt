@@ -1,4 +1,4 @@
-main_activity_kt = '''package com.aan.cetakaan
+package com.aan.cetakaan
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -1468,9 +1468,3 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "PDF tersimpan: $fileName", Toast.LENGTH_LONG).show()
     }
 }
-'''
-
-with open("notepad.txt", "w", encoding="utf-8") as f:
-    f.write(main_activity_kt)
-
-print("Saved notepad.txt, lines:", len(main_activity_kt.splitlines()))
