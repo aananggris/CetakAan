@@ -1340,6 +1340,5 @@
                 android:textColor="#CCCCCC"
                 android:textSize="12sp" />
         </LinearLayout>
-    </FrameLayout>
-</LinearLayout>
+        </FrameLayout>
 </FrameLayout>
