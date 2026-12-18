@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
-    private enum class ActiveTab { PHOTO, UNDANGAN, SCAN, POLAROID }
+    private enum class ActiveTab { PHOTO, UNDANGAN, SCAN, POLAROID, SURAT }
     private var currentTab = ActiveTab.PHOTO
 
     // --- SPLASH OVERLAY ---
@@ -49,11 +49,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTabUndangan: Button
     private lateinit var btnTabScan: Button
     private lateinit var btnTabPolaroid: Button
+    private lateinit var btnTabSurat: Button
 
     private lateinit var layoutTabPhoto: LinearLayout
     private lateinit var layoutTabUndangan: LinearLayout
     private lateinit var layoutTabScan: LinearLayout
     private lateinit var layoutTabPolaroid: LinearLayout
+    private lateinit var layoutTabSurat: LinearLayout
 
     // --- TAB 1: PAS FOTO (A4) ---
     private lateinit var canvasContainer: FrameLayout
@@ -196,6 +198,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedPolaroidIndex = 0
     private var isUpdatingPolaroidControls = false
 
+    // --- TAB 5: SURAT (SURATKU - F4 21x33.5 CM) ---
+    private var suratController: SuratkuTabController? = null
+
     // --- ACTIVITY LAUNCHERS ---
     private val pickPhotoLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -330,6 +335,7 @@ class MainActivity : AppCompatActivity() {
         setupUndanganTab()
         setupScanTab()
         setupPolaroidTab()
+        setupSuratTab()
         runSplashAnimation()
     }
 
@@ -350,11 +356,13 @@ class MainActivity : AppCompatActivity() {
         btnTabUndangan = findViewById(R.id.btnTabUndangan)
         btnTabScan = findViewById(R.id.btnTabScan)
         btnTabPolaroid = findViewById(R.id.btnTabPolaroid)
+        btnTabSurat = findViewById(R.id.btnTabSurat)
 
         layoutTabPhoto = findViewById(R.id.layoutTabPhoto)
         layoutTabUndangan = findViewById(R.id.layoutTabUndangan)
         layoutTabScan = findViewById(R.id.layoutTabScan)
         layoutTabPolaroid = findViewById(R.id.layoutTabPolaroid)
+        layoutTabSurat = findViewById(R.id.layoutTabSurat)
 
         // Tab 1
         canvasContainer = findViewById(R.id.canvasContainer)
@@ -495,6 +503,7 @@ class MainActivity : AppCompatActivity() {
         btnTabUndangan.setOnClickListener { switchTab(ActiveTab.UNDANGAN) }
         btnTabScan.setOnClickListener { switchTab(ActiveTab.SCAN) }
         btnTabPolaroid.setOnClickListener { switchTab(ActiveTab.POLAROID) }
+        btnTabSurat.setOnClickListener { switchTab(ActiveTab.SURAT) }
     }
 
     private fun switchTab(tab: ActiveTab) {
@@ -503,12 +512,14 @@ class MainActivity : AppCompatActivity() {
         layoutTabUndangan.visibility = if (tab == ActiveTab.UNDANGAN) View.VISIBLE else View.GONE
         layoutTabScan.visibility = if (tab == ActiveTab.SCAN) View.VISIBLE else View.GONE
         layoutTabPolaroid.visibility = if (tab == ActiveTab.POLAROID) View.VISIBLE else View.GONE
+        layoutTabSurat.visibility = if (tab == ActiveTab.SURAT) View.VISIBLE else View.GONE
 
         val tabs = listOf(
             ActiveTab.PHOTO to btnTabPhoto,
             ActiveTab.UNDANGAN to btnTabUndangan,
             ActiveTab.SCAN to btnTabScan,
-            ActiveTab.POLAROID to btnTabPolaroid
+            ActiveTab.POLAROID to btnTabPolaroid,
+            ActiveTab.SURAT to btnTabSurat
         )
         for ((t, btn) in tabs) {
             if (t == tab) {
@@ -523,6 +534,7 @@ class MainActivity : AppCompatActivity() {
         if (tab == ActiveTab.UNDANGAN) updateUndanganPreview()
         if (tab == ActiveTab.SCAN) refreshScanPreview()
         if (tab == ActiveTab.POLAROID) renderPolaroidSheetCanvas()
+        if (tab == ActiveTab.SURAT) suratController?.onTabShown()
     }
 
     private fun runSplashAnimation() {
@@ -1884,6 +1896,16 @@ class MainActivity : AppCompatActivity() {
         }
         doc.finishPage(page)
         savePdfDocument(doc, "Polaroid_30x45_${System.currentTimeMillis()}.pdf", "pdfs")
+    }
+
+    // =====================================================================
+    // TAB 5: SURAT (SURATKU - F4 21x33.5 CM)
+    // =====================================================================
+    private fun setupSuratTab() {
+        suratController = SuratkuTabController(
+            activity = this,
+            root = layoutTabSurat
+        )
     }
 
     // =====================================================================
